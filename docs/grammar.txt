@@ -1,37 +1,55 @@
-program : function_call | statement
+NikLang grammar (EBNF).  ""  terminal,  []  optional,  {}  zero or more,  |  alternative
 
-function_call : IDENTIFIER "(" arguments ")" ";"
+program       : { item } EOF
 
-arguments : expression | arguments "," expression
+item          : function_decl | statement
 
-statement : variable_declaration | assignment | if_statement | while_loop | for_loop | function_declaration | print_statement
+function_decl : "func" IDENT "(" [ params ] ")" [ "->" type ] block
+params        : param { "," param }
+param         : type IDENT
 
-variable_declaration : "int" IDENTIFIER "=" expression ";"
+type          : "int" | "float" | "bool" | "string" | "char"
 
-assignment : IDENTIFIER "=" expression ";"
+block         : "{" { statement } "}"
 
-if_statement : "if" "(" expression ")" "{" statements "}" [elif_statement] [else_statement]
+statement     : var_decl ";"
+              | if_stmt
+              | while_stmt
+              | for_stmt
+              | return_stmt
+              | block
+              | expression ";"
 
-elif_statement : "elif" "(" expression ")" "{" statements "}"
+var_decl      : type IDENT "=" expression
+if_stmt       : "if" "(" expression ")" block { "elif" "(" expression ")" block } [ "else" block ]
+while_stmt    : "while" "(" expression ")" block
+for_stmt      : "for" "(" [ var_decl | expression ] ";" [ expression ] ";" [ expression ] ")" block
+return_stmt   : "return" [ expression ] ";"
 
-else_statement : "else" "{" statements "}"
+expression    : assignment
+assignment    : logic_or [ ( "=" | "+=" | "-=" | "*=" | "/=" ) assignment ]
+logic_or      : logic_and { "||" logic_and }
+logic_and     : equality  { "&&" equality }
+equality      : comparison { ( "==" | "!=" ) comparison }
+comparison    : term { ( "<" | ">" | "<=" | ">=" ) term }
+term          : factor { ( "+" | "-" ) factor }
+factor        : unary { ( "*" | "/" | "%" ) unary }
+unary         : ( "-" | "!" ) unary | postfix
+postfix       : primary { "(" [ arguments ] ")" | "++" | "--" }
+arguments     : expression { "," expression }
+primary       : INT | FLOAT | STRING | CHAR | "true" | "false" | IDENT | "(" expression ")"
 
-while_loop : "while" "(" expression ")" "{" statements "}"
+Notes
+  - print, input are ordinary functions provided by the runtime, not keywords.
+  - The left side of an assignment, ++ and -- must be an identifier (checked after parsing).
+  - A call target must be an identifier (checked after parsing).
 
-for_loop : "for" "(" data_type IDENTIFIER "=" expression ";" expression ";" expression ")" "{" statements "}"
+Program structure
+  - Statements outside functions run top to bottom when the program starts.
+  - Functions may be called before they are declared; globals may be used only after their declaration.
 
-function_declaration : "func" IDENTIFIER "(" parameters ")" "{" statements "}"
-
-parameters : | data_type IDENTIFIER | parameters "," data_type IDENTIFIER
-
-print_statement : "print" "(" expression ")" ";"
-
-expression : literal | identifier | binary_expression | unary_expression | function_call
-
-binary_expression : expression "+" expression | expression "-" expression | expression "*" expression | expression "/" expression | expression ">" expression | expression "<" expression | expression ">=" expression | expression "<=" expression | expression "==" expression
-
-unary_expression : "-" expression
-
-literal : NUMBER | F_NUMBER | BOOLEAN
-
-identifier : IDENTIFIER
+Scopes
+  - File: names declared outside functions are visible in the whole file (exports come with modules).
+  - Function and block: a name is visible from its declaration to the end of the enclosing { }.
+  - A for-loop variable lives only inside the loop.
+  - An inner scope may shadow an outer name; redeclaring a name in the same scope is an error.
