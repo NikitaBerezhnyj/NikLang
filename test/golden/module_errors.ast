@@ -1,6 +1,6 @@
 test/parser/module_errors.nl:1:14: error: expected 'from' but found 'x'
-test/parser/module_errors.nl:2:8: error: expected 'func', 'class', 'const' or 'extern' after 'export' but found 'int'
-test/parser/module_errors.nl:3:7: error: expected 'func', 'class', 'const' or 'extern' after 'export' but found ';'
+test/parser/module_errors.nl:2:8: error: expected 'func', 'class', 'interface', 'const' or 'extern' after 'export' but found 'int'
+test/parser/module_errors.nl:3:7: error: expected 'func', 'class', 'interface', 'const' or 'extern' after 'export' but found ';'
 test/parser/module_errors.nl:4:12: error: 'import' can only be used at the top level
 test/parser/module_errors.nl:4:23: error: expected ';' but found '}'
 test/parser/module_errors.nl:4:30: error: expected ';' but found 'x'

@@ -4,9 +4,11 @@ program       : { item } EOF
 
 item          : import | export | function_decl | class_decl | extern_decl | statement
 import        : "import" "{" IDENT { "," IDENT } "}" "from" STRING ";"
-export        : "export" ( function_decl | class_decl | const_decl | extern_decl )
+export        : "export" ( function_decl | class_decl | interface_decl | const_decl | extern_decl )
 extern_decl   : "extern" "func" IDENT "(" [ params ] ")" "->" ( type | "void" ) ";"
-class_decl    : "class" IDENT "{" { [ access ] ( field | function_decl | constructor ) } "}"
+class_decl    : "class" IDENT [ "extends" IDENT ] [ "implements" IDENT { "," IDENT } ]
+                "{" { [ access ] ( field | [ "override" ] function_decl | constructor ) } "}"
+interface_decl: "interface" IDENT "{" { "func" IDENT "(" [ params ] ")" [ "->" type ] ";" } "}"
 constructor   : "constructor" "(" [ params ] ")" block
 access        : "public" | "protected" | "private"
 field         : type IDENT ";"
@@ -89,7 +91,14 @@ Constants, classes and modules
     public opens a member to everyone. protected is accepted already but equals private until extends exists.
   - A class with a constructor is created with new Point(1, 2) and never with a literal; a class without one is created
     with a literal and never with new. The constructor has no result type and its access defaults to private like any
-    member, so write public constructor. extends, override, super and interface are reserved for later.
+    member, so write public constructor.
+  - A class extends one class and implements any number of interfaces. The fields of the base come first in the object;
+    protected members are open to subclasses. A method that exists in a base class must be written with override, with
+    the same parameters and result type and the same or wider visibility. Methods are virtual: a call runs the method of
+    the object's real class. super.name(args) calls the base class version, and a constructor of a class whose base has
+    a constructor starts with super(args). An interface lists public method signatures only; a class that implements it
+    needs a public method of the same name and signature for each of them. A subclass can be used where its base class or
+    any implemented interface is expected; arrays of them are not interchangeable (Dog[] is not Animal[]).
   - import and export, file paths and libraries: see docs/ROADMAP.md. Statements may appear at the top level only in the
     main file; other files hold imports, declarations and variable or constant declarations. Only func, class and const
     can be exported.

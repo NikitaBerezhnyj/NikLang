@@ -70,7 +70,28 @@ try {
 }
 ```
 
-Other files are imported by path (`import { Point } from "./geometry.nl";`) and only what is marked `export` is visible to them.
+Inheritance, interfaces and constructors:
+
+```
+interface Speaker { func speak() -> string; }
+
+class Animal implements Speaker {
+    protected string name;
+    public constructor(string name) { this.name = name; }
+    public func speak() -> string { return "..."; }
+    public func intro() -> string { return this.name + " says " + this.speak(); }
+}
+
+class Dog extends Animal {
+    public constructor(string name) { super(name); }
+    public override func speak() -> string { return "woof"; }
+}
+
+Animal pet = new Dog("Rex");
+print(pet.intro());
+```
+
+Members are private unless marked `public` or `protected`. Other files are imported by path (`import { Point } from "./geometry.nl";`) and only what is marked `export` is visible to them.
 
 More programs live in [`test/`](test). The grammar is in [`docs/grammar.txt`](docs/grammar.txt), the implementation plan in [`docs/PLAN.md`](docs/PLAN.md) and the list of planned features in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 

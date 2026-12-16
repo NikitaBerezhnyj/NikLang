@@ -112,3 +112,8 @@ add_golden_test(run_constructors test/run/constructors.nl -r test/run/constructo
 add_golden_test(check_constructors test/sema/errors_constructors.nl -c test/golden/sema_constructors.check)
 add_golden_test(ast_constructors test/parser/constructors.nl -p test/golden/constructors.ast)
 add_golden_test(run_modules_ctor test/modules/ctor/main.nl -r test/modules/ctor/main.expected)
+add_golden_test(run_inheritance test/run/inheritance.nl -r test/run/inheritance.expected)
+add_golden_test(check_inheritance test/sema/errors_inheritance.nl -c test/golden/sema_inheritance.check)
+add_golden_test(ast_inheritance test/parser/inheritance.nl -p test/golden/inheritance.ast)
+add_golden_test(ast_inheritance_errors test/parser/inheritance_errors.nl -p test/golden/inheritance_errors.ast)
+add_golden_test(run_modules_inherit test/modules/inherit/main.nl -r test/modules/inherit/main.expected)

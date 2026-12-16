@@ -28,7 +28,7 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, v0.2.0 (strings, 
 - [ ] Error values richer than a string: an `Error` class with fields, `throw` any object, several `catch` clauses by type
 - [x] Classes with fields, methods and `null`
 - [ ] Enums, `match`
-- [ ] Object-oriented programming: `extends`, `override`, `super`, `interface`, `private` / `public`, constructors
+- [x] Object-oriented programming: `extends`, `override`, `super`, `interface`, `private` / `public`, constructors
 - [x] Modules: `import` / `export`, several files per build
 - [x] `extern func` declarations of C functions
 - [x] Standard library: `std/math`
@@ -52,7 +52,7 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, v0.2.0 (strings, 
   bounds-checked indexing with a readable runtime error. Released when all of that works on the three platforms.
 - **v0.3.0, structure (done).** Errors (`throw`, `try` / `catch` / `finally`, catchable runtime errors; done), `const`,
   classes, modules (`import` / `export`), `extern func` and `std/math`.
-- **v0.4.0, object-oriented programming.** `var`, inheritance (`extends`, `override`, `super`), interfaces,
+- **v0.4.0, object-oriented programming (done).** `var`, inheritance (`extends`, `override`, `super`), interfaces,
   `private` / `public`, constructors. `var` goes first because it is small and independent.
 - **v0.5.0, types.** Enums and `match`, maps (this needs types with parameters), `for (x in list)`, and error values
   richer than a string: `catch` by type is only useful once classes can inherit, so it comes after v0.4.0.
@@ -85,7 +85,7 @@ Point p = Point { x: 1, y: 2 };   // fields left out get their zero value
 - Class variables and fields start as `null`; `null` is a literal comparable with `==` and `!=`. Reading a field or calling a
   method on `null` throws the catchable error `null reference`.
 - Objects and `null` cannot be printed or put in a template yet (no text form).
-- Reserved now for v0.4.0: `extends`, `override`, `super`, `interface`, `private`, `public`, `new`, `constructor`.
+- Keywords of v0.4.0: `var`, `extends`, `implements`, `override`, `super`, `interface`, `private`, `protected`, `public`, `new`, `constructor`.
 - Every object starts with a hidden type-tag slot and `this` is the first hidden parameter of a method, so virtual calls
   can be added later without changing the layout.
 

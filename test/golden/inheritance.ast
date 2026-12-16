@@ -1,0 +1,8 @@
+export interface Shape
+  func area() -> int
+  func name() -> string
+class Dog extends Animal implements Speaker, Named
+  func constructor(string title) -> void
+    expr (super title 4)
+  override func speak() -> string
+    return (+ (super-method speak this) "!")

@@ -1,0 +1,29 @@
+test/sema/errors_inheritance.nl:28:1: error: unknown class 'Nothing'
+test/sema/errors_inheritance.nl:28:1: error: unknown interface 'Gone'
+test/sema/errors_inheritance.nl:23:1: error: class 'Loop1' extends itself, directly or through its base classes
+test/sema/errors_inheritance.nl:25:1: error: class 'Self' extends itself, directly or through its base classes
+test/sema/errors_inheritance.nl:13:1: error: class 'NoCtor' needs a constructor that calls super(...), because 'Base' has one
+test/sema/errors_inheritance.nl:14:1: error: 'f' already exists in 'Base', write 'override' to replace it
+test/sema/errors_inheritance.nl:15:1: error: 'f' must keep the parameters and result type it has in 'Base'
+test/sema/errors_inheritance.nl:15:1: error: 'g' cannot be less visible than it is in 'Base'
+test/sema/errors_inheritance.nl:15:1: error: 'hidden' is private in 'Base' and cannot be overridden
+test/sema/errors_inheritance.nl:15:1: error: 'missing' is marked override but no base class of 'BadOverride' has it
+test/sema/errors_inheritance.nl:22:1: error: field 'v' is already declared in 'Base'
+test/sema/errors_inheritance.nl:26:1: error: 'Shape' is an interface, write 'implements' instead of 'extends'
+test/sema/errors_inheritance.nl:27:1: error: 'Base' is a class, write 'extends' instead of 'implements'
+test/sema/errors_inheritance.nl:29:1: error: 'area' in 'Incomplete' does not match the one in 'Shape'
+test/sema/errors_inheritance.nl:29:1: error: 'name' in 'Incomplete' must be public to implement 'Shape'
+test/sema/errors_inheritance.nl:30:1: error: class 'Half' does not implement 'name' of 'Shape'
+test/sema/errors_inheritance.nl:30:1: error: class 'Half' does not implement 'name' of 'Solid'
+test/sema/errors_inheritance.nl:12:1: error: the constructor of 'NoSuper' must start with super(...)
+test/sema/errors_inheritance.nl:33:40: error: the field 'secret' of 'Base' is private
+test/sema/errors_inheritance.nl:34:37: error: super(...) can only be the first statement of a constructor
+test/sema/errors_inheritance.nl:36:50: error: super can only be used in a method of a class that extends another class
+test/sema/errors_inheritance.nl:37:29: error: super can only be used in a method of a class that extends another class
+test/sema/errors_inheritance.nl:38:11: error: 'Shape' is an interface and cannot be created
+test/sema/errors_inheritance.nl:39:11: error: 'Shape' is an interface and cannot be created
+test/sema/errors_inheritance.nl:42:7: error: the field 'shared' of 'Base' is protected
+test/sema/errors_inheritance.nl:42:17: error: the method 'hidden' of 'Base' is private
+test/sema/errors_inheritance.nl:43:16: error: cannot assign 'Base' to 'wrong' of type 'Sneaky'
+test/sema/errors_inheritance.nl:45:18: error: cannot assign 'Sneaky' to 'notShape' of type 'Shape'
+test/sema/errors_inheritance.nl:47:15: error: cannot assign 'Base[]' to 'ss' of type 'Sneaky[]'
