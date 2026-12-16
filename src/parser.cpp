@@ -359,6 +359,15 @@ class Parser
                 node.methods.back().access = access;
                 continue;
             }
+            if (match(TokenKind::KwConstructor))
+            {
+                FuncDecl ctor;
+                ctor.name = "constructor";
+                ctor.access = access;
+                parseSignatureAndBody(ctor, true);
+                node.constructors.push_back(std::move(ctor));
+                continue;
+            }
             Type type = parseType();
             node.fields.push_back({type, expect(TokenKind::Identifier, "a field name").text, access});
             expect(TokenKind::Semicolon, "';'");
@@ -372,6 +381,12 @@ class Parser
         FuncDecl func;
         func.isExtern = isExtern;
         func.name = expect(TokenKind::Identifier, "a function name").text;
+        parseSignatureAndBody(func);
+        return func;
+    }
+
+    void parseSignatureAndBody(FuncDecl &func, bool isConstructor = false)
+    {
         func.ret = Type::Void;
         expect(TokenKind::LParen, "'('");
         if (!check(TokenKind::RParen))
@@ -383,13 +398,12 @@ class Parser
             } while (match(TokenKind::Comma));
         }
         expect(TokenKind::RParen, "')'");
-        if (match(TokenKind::Arrow))
+        if (!isConstructor && match(TokenKind::Arrow))
             func.ret = match(TokenKind::TypeVoid) ? Type::Void : parseType();
-        if (isExtern)
+        if (func.isExtern)
             expect(TokenKind::Semicolon, "';'");
         else
             func.body = parseBlock();
-        return func;
     }
 
     Block parseBlock()
@@ -783,6 +797,21 @@ class Parser
         case TokenKind::KwNull:
             advance();
             return makeExpr(token, NullLit{});
+        case TokenKind::KwNew:
+        {
+            advance();
+            New node{expect(TokenKind::Identifier, "a class name").text, {}};
+            expect(TokenKind::LParen, "'('");
+            if (!check(TokenKind::RParen))
+            {
+                do
+                {
+                    node.args.push_back(parseExpression());
+                } while (match(TokenKind::Comma));
+            }
+            expect(TokenKind::RParen, "')'");
+            return makeExpr(token, std::move(node));
+        }
         case TokenKind::Identifier:
             if (startsClassLiteral())
                 return parseClassLiteral();

@@ -709,6 +709,8 @@ class Generator
     void stmt(const ClassDecl &n)
     {
         Type self = Type::classType(prefix_ + n.name);
+        for (const FuncDecl &ctor : n.constructors)
+            genFunction(ctor, prefix_ + n.name + ".constructor", &self);
         for (const FuncDecl &method : n.methods)
             genFunction(method, prefix_ + n.name + "." + method.name, &self);
     }
@@ -804,12 +806,47 @@ class Generator
         return emit(std::string("load ") + llvmType(e.type) + ", ptr " + fieldAddress(n));
     }
 
+    // A zeroed object whose string and aggregate fields, except those in `given`, hold empty values.
+    std::string newObject(const std::string &className, const std::unordered_set<std::string> &given)
+    {
+        const ClassInfo &info = classes_.at(className);
+        std::string object = emit("call ptr @nl_object_new(i64 " + std::to_string(8 * (info.decl->fields.size() + 1)) +
+                                  ", i64 " + std::to_string(info.tag) + ")");
+        for (const Param &field : info.decl->fields)
+        {
+            if (given.count(field.name) || (field.type.kind != TypeKind::String && !isAggregate(field.type)))
+                continue;
+            std::string value = zero(field.type);
+            std::string ptr =
+                emit("getelementptr i8, ptr " + object + ", i64 " + std::to_string(fieldOffset(className, field.name)));
+            line(std::string("store ptr ") + value + ", ptr " + ptr);
+        }
+        return object;
+    }
+
+    std::string val(const New &n, const Expr &)
+    {
+        const ClassInfo &info = classes_.at(n.name);
+        std::string object = newObject(n.name, {});
+        std::string args = "ptr " + object;
+        for (size_t i = 0; i < n.args.size(); ++i)
+        {
+            Type paramType = info.decl->constructors[0].params[i].type;
+            args += std::string(", ") + llvmType(paramType) + " " +
+                    convert(genExpr(*n.args[i]), n.args[i]->type, paramType);
+        }
+        line("call void @nl." + n.name + ".constructor(" + args + ")");
+        checkError();
+        return object;
+    }
+
     std::string val(const ClassLit &n, const Expr &)
     {
         const ClassInfo &info = classes_.at(n.name);
-        std::string object = emit("call ptr @nl_object_new(i64 " + std::to_string(8 * (info.decl->fields.size() + 1)) +
-                                  ", i64 " + std::to_string(info.tag) + ")");
         std::unordered_set<std::string> given;
+        for (const FieldInit &init : n.fields)
+            given.insert(init.name);
+        std::string object = newObject(n.name, given);
         for (const FieldInit &init : n.fields)
         {
             const Param *field = nullptr;
@@ -820,16 +857,6 @@ class Generator
             std::string ptr =
                 emit("getelementptr i8, ptr " + object + ", i64 " + std::to_string(fieldOffset(n.name, init.name)));
             line(std::string("store ") + llvmType(field->type) + " " + value + ", ptr " + ptr);
-            given.insert(init.name);
-        }
-        for (const Param &field : info.decl->fields)
-        {
-            if (given.count(field.name) || (field.type.kind != TypeKind::String && !isAggregate(field.type)))
-                continue;
-            std::string value = zero(field.type);
-            std::string ptr =
-                emit("getelementptr i8, ptr " + object + ", i64 " + std::to_string(fieldOffset(n.name, field.name)));
-            line(std::string("store ptr ") + value + ", ptr " + ptr);
         }
         return object;
     }

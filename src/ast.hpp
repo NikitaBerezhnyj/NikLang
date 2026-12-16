@@ -133,6 +133,11 @@ struct ClassLit // Point { x: 1, y: 2 }
     std::string name;
     std::vector<FieldInit> fields;
 };
+struct New // new Point(1, 2)
+{
+    std::string name;
+    std::vector<ExprPtr> args;
+};
 // For a method call `a.push(x)` the receiver is args[0] and method is set.
 struct Call
 {
@@ -145,7 +150,7 @@ struct Call
 struct Expr
 {
     std::variant<IntLit, FloatLit, StringLit, CharLit, BoolLit, Ident, Unary, Binary, Assign, IncDec, Template,
-                 ArrayLit, Index, NullLit, Member, ClassLit, Call>
+                 ArrayLit, Index, NullLit, Member, ClassLit, New, Call>
         node;
     int line;
     int col;
@@ -242,6 +247,7 @@ struct ClassDecl
     std::string name;
     std::vector<Param> fields;
     std::vector<FuncDecl> methods;
+    std::vector<FuncDecl> constructors; // at most one is allowed, sema reports a second
     bool exported = false;
 };
 struct ImportDecl

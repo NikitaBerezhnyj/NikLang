@@ -150,6 +150,13 @@ std::string str(const ClassLit &n)
         s += " " + field.name + ": " + str(*field.value);
     return s + ")";
 }
+std::string str(const New &n)
+{
+    std::string s = "(construct " + n.name;
+    for (const ExprPtr &arg : n.args)
+        s += " " + str(*arg);
+    return s + ")";
+}
 std::string str(const Index &n)
 {
     return "(index " + str(*n.base) + " " + str(*n.index) + ")";
@@ -278,6 +285,8 @@ class Printer
         for (const Param &field : n.fields)
             line(d + 1) << "field " << accessName(field.access) << ' ' << typeName(field.type) << ' ' << field.name
                         << '\n';
+        for (const FuncDecl &ctor : n.constructors)
+            print(ctor, d + 1);
         for (const FuncDecl &method : n.methods)
             print(method, d + 1);
     }

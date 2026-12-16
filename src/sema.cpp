@@ -40,6 +40,9 @@ struct ClassInfo
     std::unordered_map<std::string, std::vector<Type>> methodParams;
     std::unordered_map<std::string, Type> methodReturns;
     std::unordered_map<std::string, Access> methodAccess;
+    bool hasConstructor = false;
+    std::vector<Type> constructorParams;
+    Access constructorAccess = Access::Private;
 };
 
 struct FuncSig
@@ -369,6 +372,19 @@ class Analyzer
             info.methodAccess[method.name] = method.access;
             info.methodReturns.insert({method.name, ok ? method.ret : Type::Error});
         }
+        if (cls.constructors.size() > 1)
+            error(at, "class '" + cls.name + "' has more than one constructor");
+        if (!cls.constructors.empty())
+        {
+            FuncDecl &ctor = cls.constructors[0];
+            info.hasConstructor = true;
+            info.constructorAccess = ctor.access;
+            for (Param &p : ctor.params)
+            {
+                resolveType(p.type, at);
+                info.constructorParams.push_back(p.type);
+            }
+        }
     }
 
     void declareFunction(FuncDecl &func, const Stmt &at)
@@ -555,6 +571,8 @@ class Analyzer
             return;
         Type self = Type::classType(prefix_ + n.name);
         currentClass_ = self.name;
+        for (FuncDecl &ctor : n.constructors)
+            checkFunction(ctor, s, &self);
         for (FuncDecl &method : n.methods)
             checkFunction(method, s, &self);
         currentClass_.clear();
@@ -662,6 +680,14 @@ class Analyzer
         }
         n.name = visible->second;
         auto it = classes_.find(n.name);
+        if (it->second.hasConstructor)
+        {
+            for (FieldInit &init : n.fields)
+                valueOf(*init.value);
+            error(e, "class '" + shortName(n.name) + "' has a constructor, create it with new " + shortName(n.name) +
+                         "(...)");
+            return Type::classType(n.name);
+        }
         std::unordered_set<std::string> seen;
         for (FieldInit &init : n.fields)
         {
@@ -682,6 +708,47 @@ class Analyzer
                                        quote(field->type));
         }
         return Type::classType(n.name);
+    }
+
+    Type infer(New &n, const Expr &e)
+    {
+        auto visible = visibleClasses_.find(n.name);
+        if (visible == visibleClasses_.end())
+        {
+            for (ExprPtr &arg : n.args)
+                valueOf(*arg);
+            error(e, "unknown type '" + n.name + "'");
+            return Type::Error;
+        }
+        n.name = visible->second;
+        const ClassInfo &info = classes_.at(n.name);
+        std::vector<Type> argTypes;
+        for (size_t i = 0; i < n.args.size(); ++i)
+            argTypes.push_back(valueOf(*n.args[i], info.hasConstructor && i < info.constructorParams.size()
+                                                       ? &info.constructorParams[i]
+                                                       : nullptr));
+        Type result = Type::classType(n.name);
+        if (!info.hasConstructor)
+        {
+            error(e, "class '" + shortName(n.name) + "' has no constructor, create it as " + shortName(n.name) +
+                         " { ... }");
+            return result;
+        }
+        if (!allowed(info.constructorAccess, n.name))
+            error(e, "the constructor of '" + shortName(n.name) + "' is " + accessName(info.constructorAccess) +
+                         ", declare it as public constructor");
+        if (argTypes.size() != info.constructorParams.size())
+        {
+            error(e, "the constructor of '" + shortName(n.name) + "' expects " +
+                         std::to_string(info.constructorParams.size()) + " argument(s) but got " +
+                         std::to_string(argTypes.size()));
+            return result;
+        }
+        for (size_t i = 0; i < argTypes.size(); ++i)
+            if (argTypes[i] != Type::Error && !assignable(info.constructorParams[i], argTypes[i]))
+                error(*n.args[i], "argument " + std::to_string(i + 1) + " of the constructor must be " +
+                                      quote(info.constructorParams[i]) + " but is " + quote(argTypes[i]));
+        return result;
     }
 
     Type infer(CharLit &, const Expr &) { return Type::Char; }
