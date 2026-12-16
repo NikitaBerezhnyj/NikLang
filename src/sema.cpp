@@ -1,0 +1,411 @@
+#include "sema.hpp"
+
+#include <optional>
+#include <unordered_map>
+
+namespace
+{
+
+struct FuncSig
+{
+    std::vector<Type> params;
+    Type ret;
+    bool anyArgs = false; // print and toString accept values of any type
+};
+
+bool isNumeric(Type t)
+{
+    return t == Type::Int || t == Type::Float;
+}
+
+bool assignable(Type to, Type from)
+{
+    return to == from || (to == Type::Float && from == Type::Int);
+}
+
+Type arithmetic(Type l, Type r)
+{
+    return l == Type::Float || r == Type::Float ? Type::Float : Type::Int;
+}
+
+std::string quote(Type t)
+{
+    return std::string("'") + typeName(t) + "'";
+}
+
+std::string quote(TokenKind op)
+{
+    return "'" + std::string(operatorText(op)) + "'";
+}
+
+bool returns(const Block &block);
+
+bool returns(const Stmt &s)
+{
+    if (std::holds_alternative<Return>(s.node))
+        return true;
+    if (auto *block = std::get_if<Block>(&s.node))
+        return returns(*block);
+    if (auto *branch = std::get_if<If>(&s.node))
+    {
+        if (!branch->otherwise || !returns(*branch->otherwise))
+            return false;
+        for (const IfBranch &b : branch->branches)
+            if (!returns(b.body))
+                return false;
+        return true;
+    }
+    return false;
+}
+
+bool returns(const Block &block)
+{
+    for (const StmtPtr &s : block.stmts)
+        if (returns(*s))
+            return true;
+    return false;
+}
+
+class Analyzer
+{
+  public:
+    explicit Analyzer(Program &program) : program_(program) {}
+
+    std::vector<Diagnostic> run()
+    {
+        for (const StmtPtr &item : program_.items)
+            if (auto *func = std::get_if<FuncDecl>(&item->node))
+                declareFunction(*func, *item);
+
+        scopes_.emplace_back();
+        for (StmtPtr &item : program_.items)
+            checkStmt(*item);
+        return std::move(errors_);
+    }
+
+  private:
+    Program &program_;
+    std::vector<Diagnostic> errors_;
+    std::vector<std::unordered_map<std::string, Type>> scopes_;
+    std::unordered_map<std::string, FuncSig> funcs_ = {
+        {"print", {{}, Type::Void, true}},
+        {"toString", {{}, Type::String, true}},
+        {"input", {{}, Type::String}},
+        {"toInt", {{Type::String}, Type::Int}},
+        {"toFloat", {{Type::String}, Type::Float}},
+    };
+    std::optional<Type> currentRet_; // set while checking a function body
+
+    template <class Node> void error(const Node &at, std::string message)
+    {
+        errors_.push_back({at.line, at.col, std::move(message)});
+    }
+
+    const Type *find(const std::string &name) const
+    {
+        for (auto scope = scopes_.rbegin(); scope != scopes_.rend(); ++scope)
+        {
+            auto it = scope->find(name);
+            if (it != scope->end())
+                return &it->second;
+        }
+        return nullptr;
+    }
+
+    void declareVar(const std::string &name, Type type, const Stmt &at)
+    {
+        if (find(name))
+            error(at, "'" + name + "' is already declared");
+        else if (funcs_.count(name))
+            error(at, "'" + name + "' is already the name of a function");
+        else
+            scopes_.back()[name] = type;
+    }
+
+    const Type *variable(const std::string &name, const Expr &at)
+    {
+        const Type *type = find(name);
+        if (!type)
+            error(at, funcs_.count(name) ? "'" + name + "' is a function, not a variable"
+                                         : "undeclared variable '" + name + "'");
+        return type;
+    }
+
+    void declareFunction(const FuncDecl &func, const Stmt &at)
+    {
+        if (funcs_.count(func.name))
+        {
+            error(at, "function '" + func.name + "' is already declared");
+            return;
+        }
+        FuncSig sig{{}, func.ret};
+        for (const Param &p : func.params)
+            sig.params.push_back(p.type);
+        funcs_[func.name] = std::move(sig);
+    }
+
+    void checkStmt(Stmt &s)
+    {
+        std::visit([&](auto &node) { check(node, s); }, s.node);
+    }
+
+    void checkBlock(Block &block)
+    {
+        scopes_.emplace_back();
+        for (StmtPtr &s : block.stmts)
+            checkStmt(*s);
+        scopes_.pop_back();
+    }
+
+    void checkCondition(Expr &cond)
+    {
+        Type type = valueOf(cond);
+        if (type != Type::Error && type != Type::Bool)
+            error(cond, "condition must be 'bool' but is " + quote(type));
+    }
+
+    void check(VarDecl &n, const Stmt &s)
+    {
+        if (n.init)
+        {
+            Type init = valueOf(*n.init);
+            if (init != Type::Error && !assignable(n.type, init))
+                error(*n.init, "cannot assign " + quote(init) + " to '" + n.name + "' of type " + quote(n.type));
+        }
+        declareVar(n.name, n.type, s);
+    }
+
+    void check(ExprStmt &n, const Stmt &) { checkExpr(*n.expr); }
+
+    void check(If &n, const Stmt &)
+    {
+        for (IfBranch &branch : n.branches)
+        {
+            checkCondition(*branch.cond);
+            checkBlock(branch.body);
+        }
+        if (n.otherwise)
+            checkBlock(*n.otherwise);
+    }
+
+    void check(While &n, const Stmt &)
+    {
+        checkCondition(*n.cond);
+        checkBlock(n.body);
+    }
+
+    void check(For &n, const Stmt &)
+    {
+        scopes_.emplace_back();
+        if (n.init)
+            checkStmt(*n.init);
+        if (n.cond)
+            checkCondition(*n.cond);
+        if (n.step)
+            checkExpr(*n.step);
+        checkBlock(n.body);
+        scopes_.pop_back();
+    }
+
+    void check(Return &n, const Stmt &s)
+    {
+        std::optional<Type> value;
+        if (n.value)
+            value = valueOf(*n.value);
+        if (!currentRet_)
+        {
+            error(s, "'return' outside of a function");
+        }
+        else if (*currentRet_ == Type::Void && n.value)
+        {
+            error(s, "this function does not return a value");
+        }
+        else if (*currentRet_ != Type::Void && !n.value)
+        {
+            error(s, "this function must return a value of type " + quote(*currentRet_));
+        }
+        else if (value && *value != Type::Error && !assignable(*currentRet_, *value))
+        {
+            error(*n.value, "cannot return " + quote(*value) + " from a function returning " + quote(*currentRet_));
+        }
+    }
+
+    void check(Block &n, const Stmt &) { checkBlock(n); }
+
+    void check(FuncDecl &n, const Stmt &s)
+    {
+        currentRet_ = n.ret;
+        scopes_.emplace_back();
+        for (const Param &p : n.params)
+            declareVar(p.name, p.type, s);
+        for (StmtPtr &stmt : n.body.stmts)
+            checkStmt(*stmt);
+        scopes_.pop_back();
+        currentRet_.reset();
+        if (n.ret != Type::Void && !returns(n.body))
+            error(s, "function '" + n.name + "' might not return a value");
+    }
+
+    Type checkExpr(Expr &e)
+    {
+        Type type = std::visit([&](auto &node) { return infer(node, e); }, e.node);
+        e.type = type;
+        return type;
+    }
+
+    // Like checkExpr, but the expression must produce a value.
+    Type valueOf(Expr &e)
+    {
+        Type type = checkExpr(e);
+        if (type == Type::Void)
+        {
+            error(e, "expression has no value");
+            return Type::Error;
+        }
+        return type;
+    }
+
+    Type infer(IntLit &, const Expr &) { return Type::Int; }
+    Type infer(FloatLit &, const Expr &) { return Type::Float; }
+    Type infer(StringLit &, const Expr &) { return Type::String; }
+    Type infer(CharLit &, const Expr &) { return Type::Char; }
+    Type infer(BoolLit &, const Expr &) { return Type::Bool; }
+
+    Type infer(Ident &n, const Expr &e)
+    {
+        const Type *type = variable(n.name, e);
+        return type ? *type : Type::Error;
+    }
+
+    Type infer(Unary &n, const Expr &e)
+    {
+        Type operand = valueOf(*n.operand);
+        if (operand == Type::Error)
+            return Type::Error;
+        bool ok = n.op == TokenKind::Minus ? isNumeric(operand) : operand == Type::Bool;
+        if (!ok)
+        {
+            error(e, "operator " + quote(n.op) + " cannot be applied to " + quote(operand));
+            return Type::Error;
+        }
+        return operand;
+    }
+
+    Type infer(Binary &n, const Expr &e)
+    {
+        Type l = valueOf(*n.lhs);
+        Type r = valueOf(*n.rhs);
+        if (l == Type::Error || r == Type::Error)
+            return Type::Error;
+        bool numeric = isNumeric(l) && isNumeric(r);
+        switch (n.op)
+        {
+        case TokenKind::Plus:
+        case TokenKind::Minus:
+        case TokenKind::Star:
+        case TokenKind::Slash:
+            if (numeric)
+                return arithmetic(l, r);
+            break;
+        case TokenKind::Percent:
+            if (l == Type::Int && r == Type::Int)
+                return Type::Int;
+            break;
+        case TokenKind::Lt:
+        case TokenKind::Gt:
+        case TokenKind::Le:
+        case TokenKind::Ge:
+            if (numeric)
+                return Type::Bool;
+            break;
+        case TokenKind::Eq:
+        case TokenKind::NotEq:
+            if (numeric || l == r)
+                return Type::Bool;
+            break;
+        case TokenKind::AndAnd:
+        case TokenKind::OrOr:
+            if (l == Type::Bool && r == Type::Bool)
+                return Type::Bool;
+            break;
+        default:
+            break;
+        }
+        error(e, "operator " + quote(n.op) + " cannot be applied to " + quote(l) + " and " + quote(r));
+        return Type::Error;
+    }
+
+    Type infer(Assign &n, const Expr &e)
+    {
+        Type value = valueOf(*n.value);
+        const Type *target = variable(n.target, e);
+        if (!target || value == Type::Error)
+            return Type::Error;
+        if (n.op == TokenKind::Assign)
+        {
+            if (!assignable(*target, value))
+                error(e, "cannot assign " + quote(value) + " to '" + n.target + "' of type " + quote(*target));
+        }
+        else if (!isNumeric(*target) || !isNumeric(value) || !assignable(*target, arithmetic(*target, value)))
+        {
+            error(e, "operator " + quote(n.op) + " cannot be applied to " + quote(*target) + " and " + quote(value));
+        }
+        return *target;
+    }
+
+    Type infer(IncDec &n, const Expr &e)
+    {
+        const Type *target = variable(n.target, e);
+        if (!target)
+            return Type::Error;
+        if (!isNumeric(*target))
+        {
+            error(e, "operator " + quote(n.op) + " cannot be applied to " + quote(*target));
+            return Type::Error;
+        }
+        return *target;
+    }
+
+    Type infer(Call &n, const Expr &e)
+    {
+        auto it = funcs_.find(n.callee);
+        if (it == funcs_.end())
+        {
+            for (ExprPtr &arg : n.args)
+                checkExpr(*arg);
+            error(e, find(n.callee) ? "'" + n.callee + "' is a variable, not a function"
+                                    : "undeclared function '" + n.callee + "'");
+            return Type::Error;
+        }
+
+        const FuncSig &sig = it->second;
+        std::vector<Type> argTypes;
+        for (ExprPtr &arg : n.args)
+            argTypes.push_back(valueOf(*arg));
+
+        if (sig.anyArgs)
+        {
+            if (n.callee == "toString" && n.args.size() != 1)
+                error(e, "'toString' expects 1 argument but got " + std::to_string(n.args.size()));
+            return sig.ret;
+        }
+        if (n.args.size() != sig.params.size())
+        {
+            error(e, "function '" + n.callee + "' expects " + std::to_string(sig.params.size()) +
+                         " argument(s) but got " + std::to_string(n.args.size()));
+            return sig.ret;
+        }
+        for (size_t i = 0; i < argTypes.size(); ++i)
+            if (argTypes[i] != Type::Error && !assignable(sig.params[i], argTypes[i]))
+                error(*n.args[i], "argument " + std::to_string(i + 1) + " of '" + n.callee + "' must be " +
+                                      quote(sig.params[i]) + " but is " + quote(argTypes[i]));
+        return sig.ret;
+    }
+};
+
+} // namespace
+
+std::vector<Diagnostic> analyze(Program &program)
+{
+    return Analyzer(program).run();
+}

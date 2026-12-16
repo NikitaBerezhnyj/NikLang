@@ -5,6 +5,7 @@
 
 #include "lexer.hpp"
 #include "parser.hpp"
+#include "sema.hpp"
 
 static int report(const std::string &file, const std::vector<Diagnostic> &errors)
 {
@@ -16,9 +17,9 @@ static int report(const std::string &file, const std::vector<Diagnostic> &errors
 int main(int argc, char *argv[])
 {
     std::string flag = argc >= 3 ? argv[2] : "";
-    if (argc < 3 || (flag != "-t" && flag != "-p"))
+    if (argc < 3 || (flag != "-t" && flag != "-p" && flag != "-c"))
     {
-        std::cerr << "Usage: niklang <file.nl> (-t | -p)\n";
+        std::cerr << "Usage: niklang <file.nl> (-t | -p | -c)\n";
         return 1;
     }
 
@@ -48,6 +49,12 @@ int main(int argc, char *argv[])
     ParseResult result = parse(tokens);
     if (!result.errors.empty())
         return report(path, result.errors);
-    dump(result.program, std::cout);
-    return 0;
+    if (flag == "-p")
+    {
+        dump(result.program, std::cout);
+        return 0;
+    }
+
+    std::vector<Diagnostic> semaErrors = analyze(result.program);
+    return semaErrors.empty() ? 0 : report(path, semaErrors);
 }

@@ -19,6 +19,8 @@ const char *typeName(Type type)
         return "char";
     case Type::Void:
         return "void";
+    case Type::Error:
+        return "<error>";
     }
     return "?";
 }

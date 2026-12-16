@@ -15,7 +15,8 @@ enum class Type
     Bool,
     String,
     Char,
-    Void
+    Void,
+    Error // result of an expression that already produced a diagnostic
 };
 
 const char *typeName(Type type);
@@ -80,6 +81,7 @@ struct Expr
     std::variant<IntLit, FloatLit, StringLit, CharLit, BoolLit, Ident, Unary, Binary, Assign, IncDec, Call> node;
     int line;
     int col;
+    Type type = Type::Error; // filled in by sema
 };
 
 struct Stmt;

@@ -1,0 +1,28 @@
+test/sema/errors.nl:24:1: error: function 'k' is already declared
+test/sema/errors.nl:2:1: error: 'a' is already declared
+test/sema/errors.nl:4:9: error: cannot assign 'float' to 'n' of type 'int'
+test/sema/errors.nl:5:10: error: cannot assign 'int' to 'b' of type 'bool'
+test/sema/errors.nl:6:12: error: cannot assign 'char' to 's' of type 'string'
+test/sema/errors.nl:7:10: error: cannot assign 'string' to 'c' of type 'char'
+test/sema/errors.nl:8:3: error: undeclared variable 'x'
+test/sema/errors.nl:9:7: error: undeclared variable 'y'
+test/sema/errors.nl:10:9: error: expression has no value
+test/sema/errors.nl:11:5: error: condition must be 'bool' but is 'int'
+test/sema/errors.nl:12:10: error: condition must be 'bool' but is 'int'
+test/sema/errors.nl:13:7: error: operator '+' cannot be applied to 'int' and 'string'
+test/sema/errors.nl:14:3: error: operator '+=' cannot be applied to 'int' and 'float'
+test/sema/errors.nl:15:5: error: operator '!' cannot be applied to 'int'
+test/sema/errors.nl:17:1: error: operator '++' cannot be applied to 'bool'
+test/sema/errors.nl:18:11: error: operator '%' cannot be applied to 'float' and 'int'
+test/sema/errors.nl:19:1: error: 'p' is already declared
+test/sema/errors.nl:20:1: error: 'a' is already declared
+test/sema/errors.nl:21:1: error: function 'i' might not return a value
+test/sema/errors.nl:22:12: error: this function does not return a value
+test/sema/errors.nl:23:19: error: this function must return a value of type 'int'
+test/sema/errors.nl:25:1: error: function 'g' expects 2 argument(s) but got 1
+test/sema/errors.nl:26:6: error: argument 2 of 'g' must be 'int' but is 'string'
+test/sema/errors.nl:27:1: error: undeclared function 'nope'
+test/sema/errors.nl:28:7: error: argument 1 of 'toInt' must be 'string' but is 'int'
+test/sema/errors.nl:29:1: error: 'return' outside of a function
+test/sema/errors.nl:30:1: error: 'a' is a variable, not a function
+test/sema/errors.nl:32:9: error: undeclared variable 'x'
