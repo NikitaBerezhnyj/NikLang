@@ -99,10 +99,12 @@ struct Template
 {
     std::vector<ExprPtr> parts;
 };
+// For a method call `a.push(x)` the receiver is args[0] and method is set.
 struct Call
 {
     std::string callee;
     std::vector<ExprPtr> args;
+    bool method = false;
 };
 
 struct Expr

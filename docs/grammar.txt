@@ -38,7 +38,7 @@ comparison    : term { ( "<" | ">" | "<=" | ">=" ) term }
 term          : factor { ( "+" | "-" ) factor }
 factor        : unary { ( "*" | "/" | "%" ) unary }
 unary         : ( "-" | "!" ) unary | postfix
-postfix       : primary { "(" [ arguments ] ")" | "[" expression "]" | "++" | "--" }
+postfix       : primary { "(" [ arguments ] ")" | "[" expression "]" | "." IDENT "(" [ arguments ] ")" | "++" | "--" }
 arguments     : expression { "," expression }
 primary       : INT | FLOAT | STRING | CHAR | template | array_literal | "true" | "false" | IDENT | "(" expression ")"
 array_literal : "[" [ expression { "," expression } ] "]"
@@ -47,15 +47,16 @@ template      : "`" { TEMPLATE_TEXT | "${" expression "}" } "`"
 Notes
   - Strings are UTF-8 byte sequences. + joins two strings, += appends. A template literal is always a string:
     each ${expression} is converted to text, so `n = ${n}` works for any type. Escapes in templates: \` and \$.
-  - Built-in string functions: len(s) (length in bytes), substring(s, start, count), indexOf(s, needle) (-1 if absent),
-    repeat(s, times).
+  - Built-in string functions: substring(s, start, count), indexOf(s, needle) (-1 if absent), repeat(s, times);
+    s.len() is the length in bytes.
   - print, input are ordinary functions provided by the runtime, not keywords.
   - int[3] is a fixed-length array, int[] a list that grows with push and shrinks with pop. The leftmost bracket is the
     outermost: int[2][] is an array of two lists. Arrays and lists are references: int[] b = a; and passing one to a
     function share the same data. == does not compare them.
   - The type of [ ... ] comes from where it is used: int[3] a = [1, 2, 3]; is an array, int[] a = [1, 2, 3]; a list, and
     float[] f = [1, 2.5]; converts each element. Without a declared type it is a list of the first element's type.
-  - len(x) works on strings, arrays and lists; push(list, x) and pop(list) only on lists. Out-of-range indexes and pop
+  - Methods: x.len() works on strings, arrays and lists; list.push(x) and list.pop() only on lists. They are the only
+    methods for now and cannot be called as plain functions. Out-of-range indexes and pop
     on an empty list stop the program with a runtime error. s[i] reads one byte of a string as a char and is read-only.
   - The left side of an assignment, ++ and -- must be an identifier or an element a[i] (checked after parsing).
   - A call target must be an identifier (checked after parsing).

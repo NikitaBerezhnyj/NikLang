@@ -54,4 +54,4 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done. Order below is a 
 - `int[3] a = [1, 2, 3];` is a fixed-length array: the length is part of the type and cannot change.
 - `int[] a = [1, 2, 3];` is a list that can grow with `push` and shrink with `pop`.
 - `int[3] a;` holds three zeros, `int[] a;` is empty.
-- Built-ins are plain functions, like `print`: `len(a)`, `push(a, x)`, `pop(a)`, `substring(s, from, count)`.
+- `len`, `push` and `pop` are methods: `a.len()`, `a.push(x)`, `a.pop()`. Other built-ins stay plain functions: `print`, `substring(s, from, count)`.

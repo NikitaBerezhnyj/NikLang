@@ -451,6 +451,24 @@ class Parser
                 expect(TokenKind::RParen, "')'");
                 expr = makeExpr(expr->line, expr->col, std::move(call));
             }
+            else if (token.kind == TokenKind::Dot)
+            {
+                advance();
+                const Token &name = expect(TokenKind::Identifier, "a method name");
+                expect(TokenKind::LParen, "'('");
+                int line = expr->line, col = expr->col;
+                Call call{name.text, {}, true};
+                call.args.push_back(std::move(expr));
+                if (!check(TokenKind::RParen))
+                {
+                    do
+                    {
+                        call.args.push_back(parseExpression());
+                    } while (match(TokenKind::Comma));
+                }
+                expect(TokenKind::RParen, "')'");
+                expr = makeExpr(line, col, std::move(call));
+            }
             else if (token.kind == TokenKind::LBracket)
             {
                 advance();

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace
 {
@@ -486,8 +487,9 @@ class Analyzer
         auto required = arity.find(n.callee);
         if (required != arity.end() && args.size() != required->second)
         {
-            error(e, "'" + n.callee + "' expects " + std::to_string(required->second) + " argument(s) but got " +
-                         std::to_string(args.size()));
+            size_t receiver = n.method ? 1 : 0;
+            error(e, "'" + n.callee + "' expects " + std::to_string(required->second - receiver) +
+                         " argument(s) but got " + std::to_string(args.size() - receiver));
             return Type::Error;
         }
         if (std::find(args.begin(), args.end(), Type::Error) != args.end())
@@ -509,6 +511,15 @@ class Analyzer
 
     Type infer(Call &n, const Expr &e)
     {
+        static const std::unordered_set<std::string> methods = {"len", "push", "pop"};
+        if (n.method != (methods.count(n.callee) > 0))
+        {
+            for (ExprPtr &arg : n.args)
+                checkExpr(*arg);
+            error(e, n.method ? "'" + n.callee + "' is not a method"
+                              : "'" + n.callee + "' is a method: write value." + n.callee + "(...)");
+            return Type::Error;
+        }
         auto it = funcs_.find(n.callee);
         if (it == funcs_.end())
         {
