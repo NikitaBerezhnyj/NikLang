@@ -1,0 +1,12 @@
+func DATA_TYPES() -> void
+  var int i = 10
+  expr (call print i)
+  var float f = 10.5
+  expr (call print f)
+  var string s = "str"
+  expr (call print s)
+  var char c = "c"
+  expr (call print c)
+  var bool b = true
+  expr (call print b)
+expr (call DATA_TYPES)

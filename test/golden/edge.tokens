@@ -32,3 +32,6 @@
 4:47 Error unexpected character '@'
 4:49 Error unterminated literal
 5:1 Eof 
+test/lexer/edge.nl:4:41: error: char literal must contain exactly one character
+test/lexer/edge.nl:4:47: error: unexpected character '@'
+test/lexer/edge.nl:4:49: error: unterminated literal

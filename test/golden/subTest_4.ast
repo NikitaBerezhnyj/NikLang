@@ -1,0 +1,9 @@
+var int a = 10
+var int b = 5
+var int c = (call input)
+var int res = (* (+ a b) c)
+expr (call print res)
+func MakeNegative(int value) -> int
+  return (* value (- 1))
+var int resNegative = (call MakeNegative res)
+expr (call print resNegative)

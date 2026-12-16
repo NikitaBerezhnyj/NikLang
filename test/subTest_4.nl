@@ -4,9 +4,9 @@ int c = input();
 int res = (a + b) * c;
 print(res);
 
-func MakeNegative(int res)
+func MakeNegative(int value) -> int
 {
-    return res * -1;
+    return value * -1;
 }
 
 int resNegative = MakeNegative(res);

@@ -1,0 +1,14 @@
+func Main() -> void
+  var bool is_work = true
+  var float num = 0.5
+  while (== is_work true)
+    for init=[var int i = 0] cond=[(> i 10)] step=[(i++)]
+      expr (call print i)
+    if (>= num 5.5)
+      expr (= is_work false)
+    elif (>= num 1.5)
+      expr (+= num 0.5)
+    else
+      expr (+= num 1)
+expr (call print "Main test")
+expr (call Main)

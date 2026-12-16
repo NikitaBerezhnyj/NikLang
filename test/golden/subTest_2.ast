@@ -1,0 +1,4 @@
+func Test() -> void
+  var float a = 4.02
+  expr (call print a)
+expr (call Test)

@@ -1,0 +1,6 @@
+func Start() -> void
+  var int a = (call input)
+  var int b = (call input)
+  var int sum = (+ a b)
+  expr (call print sum)
+expr (call Start)
