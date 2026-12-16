@@ -4,7 +4,7 @@ project(NikLang CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_executable(niklang src/main.cpp src/lexer.cpp)
+add_executable(niklang src/main.cpp src/lexer.cpp src/ast.cpp src/parser.cpp)
 target_compile_options(niklang PRIVATE -Wall -Wextra)
 
 enable_testing()
@@ -20,11 +20,14 @@ endif()
 
 function(add_golden_test name input flag expected)
   add_test(NAME ${name}
-    COMMAND ${CMAKE_COMMAND} -DNIKLANG=$<TARGET_FILE:niklang> -DINPUT=${CMAKE_SOURCE_DIR}/${input}
-      -DFLAG=${flag} -DEXPECTED=${CMAKE_SOURCE_DIR}/${expected} -P ${CMAKE_SOURCE_DIR}/test/run_golden.cmake)
+    COMMAND ${CMAKE_COMMAND} -DNIKLANG=$<TARGET_FILE:niklang> -DINPUT=${input} -DFLAG=${flag}
+      -DEXPECTED=${expected} -DSRC=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/test/run_golden.cmake)
 endfunction()
 
 foreach(name mainTest subTest_1 subTest_2 subTest_3 subTest_4)
   add_golden_test(tokens_${name} test/${name}.nl -t test/golden/${name}.tokens)
+  add_golden_test(ast_${name} test/${name}.nl -p test/golden/${name}.ast)
 endforeach()
 add_golden_test(tokens_edge test/lexer/edge.nl -t test/golden/edge.tokens)
+add_golden_test(ast_prec test/parser/prec.nl -p test/golden/prec.ast)
+add_golden_test(ast_errors test/parser/errors.nl -p test/golden/errors.ast)

@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <string_view>
 #include <vector>
 
 // clang-format off
@@ -25,6 +26,7 @@ enum class TokenKind
 };
 
 const char *kindName(TokenKind kind);
+std::string_view operatorText(TokenKind kind);
 
 struct Token
 {

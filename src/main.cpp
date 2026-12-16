@@ -4,28 +4,50 @@
 #include <string>
 
 #include "lexer.hpp"
+#include "parser.hpp"
+
+static int report(const std::string &file, const std::vector<Diagnostic> &errors)
+{
+    for (const Diagnostic &d : errors)
+        std::cerr << file << ':' << d.line << ':' << d.col << ": error: " << d.message << '\n';
+    return 1;
+}
 
 int main(int argc, char *argv[])
 {
-    if (argc < 3 || std::string(argv[2]) != "-t")
+    std::string flag = argc >= 3 ? argv[2] : "";
+    if (argc < 3 || (flag != "-t" && flag != "-p"))
     {
-        std::cerr << "Usage: niklang <file.nl> -t\n";
+        std::cerr << "Usage: niklang <file.nl> (-t | -p)\n";
         return 1;
     }
 
-    std::ifstream file(argv[1], std::ios::binary);
+    std::string path = argv[1];
+    std::ifstream file(path, std::ios::binary);
     if (!file)
     {
-        std::cerr << "Cannot open " << argv[1] << "\n";
+        std::cerr << "Cannot open " << path << "\n";
         return 1;
     }
     std::string source((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 
-    bool failed = false;
-    for (const Token &token : tokenize(source))
+    std::vector<Token> tokens = tokenize(source);
+    std::vector<Diagnostic> lexErrors;
+    for (const Token &token : tokens)
     {
-        std::cout << token.line << ':' << token.col << ' ' << kindName(token.kind) << ' ' << token.text << '\n';
-        failed = failed || token.kind == TokenKind::Error;
+        if (flag == "-t")
+            std::cout << token.line << ':' << token.col << ' ' << kindName(token.kind) << ' ' << token.text << '\n';
+        if (token.kind == TokenKind::Error)
+            lexErrors.push_back({token.line, token.col, token.text});
     }
-    return failed ? 1 : 0;
+    if (!lexErrors.empty())
+        return report(path, lexErrors);
+    if (flag == "-t")
+        return 0;
+
+    ParseResult result = parse(tokens);
+    if (!result.errors.empty())
+        return report(path, result.errors);
+    dump(result.program, std::cout);
+    return 0;
 }

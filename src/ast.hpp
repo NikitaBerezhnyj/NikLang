@@ -1,0 +1,153 @@
+#pragma once
+#include <iosfwd>
+#include <memory>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include "lexer.hpp"
+
+enum class Type
+{
+    Int,
+    Float,
+    Bool,
+    String,
+    Char,
+    Void
+};
+
+const char *typeName(Type type);
+
+struct Expr;
+using ExprPtr = std::unique_ptr<Expr>;
+
+struct IntLit
+{
+    long long value;
+};
+struct FloatLit
+{
+    double value;
+};
+struct StringLit
+{
+    std::string value;
+};
+struct CharLit
+{
+    char value;
+};
+struct BoolLit
+{
+    bool value;
+};
+struct Ident
+{
+    std::string name;
+};
+struct Unary
+{
+    TokenKind op;
+    ExprPtr operand;
+};
+struct Binary
+{
+    TokenKind op;
+    ExprPtr lhs;
+    ExprPtr rhs;
+};
+struct Assign
+{
+    TokenKind op;
+    std::string target;
+    ExprPtr value;
+};
+struct IncDec
+{
+    TokenKind op;
+    std::string target;
+};
+struct Call
+{
+    std::string callee;
+    std::vector<ExprPtr> args;
+};
+
+struct Expr
+{
+    std::variant<IntLit, FloatLit, StringLit, CharLit, BoolLit, Ident, Unary, Binary, Assign, IncDec, Call> node;
+    int line;
+    int col;
+};
+
+struct Stmt;
+using StmtPtr = std::unique_ptr<Stmt>;
+
+struct Block
+{
+    std::vector<StmtPtr> stmts;
+};
+struct VarDecl
+{
+    Type type;
+    std::string name;
+    ExprPtr init;
+};
+struct ExprStmt
+{
+    ExprPtr expr;
+};
+struct IfBranch
+{
+    ExprPtr cond;
+    Block body;
+};
+struct If
+{
+    std::vector<IfBranch> branches; // the `if` followed by every `elif`
+    std::optional<Block> otherwise;
+};
+struct While
+{
+    ExprPtr cond;
+    Block body;
+};
+struct For
+{
+    StmtPtr init; // VarDecl, ExprStmt or null
+    ExprPtr cond; // null means "always true"
+    ExprPtr step;
+    Block body;
+};
+struct Return
+{
+    ExprPtr value; // null for a bare `return;`
+};
+struct Param
+{
+    Type type;
+    std::string name;
+};
+struct FuncDecl
+{
+    std::string name;
+    std::vector<Param> params;
+    Type ret;
+    Block body;
+};
+
+struct Stmt
+{
+    std::variant<VarDecl, ExprStmt, If, While, For, Return, Block, FuncDecl> node;
+    int line;
+    int col;
+};
+
+struct Program
+{
+    std::vector<StmtPtr> items;
+};
+
+void dump(const Program &program, std::ostream &out);

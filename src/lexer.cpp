@@ -259,3 +259,11 @@ std::vector<Token> tokenize(const std::string &source)
 {
     return Lexer(source).run();
 }
+
+std::string_view operatorText(TokenKind kind)
+{
+    for (const auto &[text, k] : operators)
+        if (k == kind)
+            return text;
+    return "?";
+}

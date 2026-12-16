@@ -1,0 +1,174 @@
+#include "ast.hpp"
+
+#include <ostream>
+#include <sstream>
+
+const char *typeName(Type type)
+{
+    switch (type)
+    {
+    case Type::Int:
+        return "int";
+    case Type::Float:
+        return "float";
+    case Type::Bool:
+        return "bool";
+    case Type::String:
+        return "string";
+    case Type::Char:
+        return "char";
+    case Type::Void:
+        return "void";
+    }
+    return "?";
+}
+
+namespace
+{
+
+std::string str(const Expr &e);
+
+std::string str(const IntLit &n)
+{
+    return std::to_string(n.value);
+}
+std::string str(const FloatLit &n)
+{
+    std::ostringstream s;
+    s << n.value;
+    return s.str();
+}
+std::string str(const StringLit &n)
+{
+    return "\"" + n.value + "\"";
+}
+std::string str(const CharLit &n)
+{
+    return std::string("'") + n.value + "'";
+}
+std::string str(const BoolLit &n)
+{
+    return n.value ? "true" : "false";
+}
+std::string str(const Ident &n)
+{
+    return n.name;
+}
+std::string str(const Unary &n)
+{
+    return "(" + std::string(operatorText(n.op)) + " " + str(*n.operand) + ")";
+}
+std::string str(const Binary &n)
+{
+    return "(" + std::string(operatorText(n.op)) + " " + str(*n.lhs) + " " + str(*n.rhs) + ")";
+}
+std::string str(const Assign &n)
+{
+    return "(" + std::string(operatorText(n.op)) + " " + n.target + " " + str(*n.value) + ")";
+}
+std::string str(const IncDec &n)
+{
+    return "(" + n.target + std::string(operatorText(n.op)) + ")";
+}
+std::string str(const Call &n)
+{
+    std::string s = "(call " + n.callee;
+    for (const ExprPtr &arg : n.args)
+        s += " " + str(*arg);
+    return s + ")";
+}
+std::string str(const Expr &e)
+{
+    return std::visit([](const auto &n) { return str(n); }, e.node);
+}
+
+class Printer
+{
+  public:
+    explicit Printer(std::ostream &out) : out_(out) {}
+
+    void stmt(const Stmt &s, int depth)
+    {
+        std::visit([&](const auto &n) { print(n, depth); }, s.node);
+    }
+
+    void block(const Block &b, int depth)
+    {
+        for (const StmtPtr &s : b.stmts)
+            stmt(*s, depth);
+    }
+
+  private:
+    std::ostream &out_;
+
+    std::ostream &line(int depth)
+    {
+        for (int i = 0; i < depth; ++i)
+            out_ << "  ";
+        return out_;
+    }
+
+    std::string inlineStmt(const Stmt *s)
+    {
+        if (!s)
+            return "";
+        std::ostringstream tmp;
+        Printer(tmp).stmt(*s, 0);
+        std::string text = tmp.str();
+        text.pop_back();
+        return text;
+    }
+
+    void print(const VarDecl &n, int d)
+    {
+        line(d) << "var " << typeName(n.type) << ' ' << n.name << " = " << str(*n.init) << '\n';
+    }
+    void print(const ExprStmt &n, int d) { line(d) << "expr " << str(*n.expr) << '\n'; }
+    void print(const If &n, int d)
+    {
+        for (size_t i = 0; i < n.branches.size(); ++i)
+        {
+            line(d) << (i == 0 ? "if " : "elif ") << str(*n.branches[i].cond) << '\n';
+            block(n.branches[i].body, d + 1);
+        }
+        if (n.otherwise)
+        {
+            line(d) << "else\n";
+            block(*n.otherwise, d + 1);
+        }
+    }
+    void print(const While &n, int d)
+    {
+        line(d) << "while " << str(*n.cond) << '\n';
+        block(n.body, d + 1);
+    }
+    void print(const For &n, int d)
+    {
+        line(d) << "for init=[" << inlineStmt(n.init.get()) << "] cond=[" << (n.cond ? str(*n.cond) : "") << "] step=["
+                << (n.step ? str(*n.step) : "") << "]\n";
+        block(n.body, d + 1);
+    }
+    void print(const Return &n, int d) { line(d) << "return" << (n.value ? " " + str(*n.value) : "") << '\n'; }
+    void print(const Block &n, int d)
+    {
+        line(d) << "block\n";
+        block(n, d + 1);
+    }
+    void print(const FuncDecl &n, int d)
+    {
+        line(d) << "func " << n.name << '(';
+        for (size_t i = 0; i < n.params.size(); ++i)
+            out_ << (i ? ", " : "") << typeName(n.params[i].type) << ' ' << n.params[i].name;
+        out_ << ") -> " << typeName(n.ret) << '\n';
+        block(n.body, d + 1);
+    }
+};
+
+} // namespace
+
+void dump(const Program &program, std::ostream &out)
+{
+    Printer printer(out);
+    for (const StmtPtr &item : program.items)
+        printer.stmt(*item, 0);
+}

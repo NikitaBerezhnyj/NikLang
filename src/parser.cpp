@@ -1,0 +1,473 @@
+#include "parser.hpp"
+
+#include <stdexcept>
+
+namespace
+{
+
+struct Abort
+{
+};
+
+struct InfixInfo
+{
+    int lbp; // left binding power: how strongly the operator pulls the left operand
+    bool rightAssoc;
+};
+
+constexpr int UnaryBp = 8;
+
+std::optional<InfixInfo> infixInfo(TokenKind kind)
+{
+    switch (kind)
+    {
+    case TokenKind::Assign:
+    case TokenKind::PlusAssign:
+    case TokenKind::MinusAssign:
+    case TokenKind::StarAssign:
+    case TokenKind::SlashAssign:
+        return InfixInfo{1, true};
+    case TokenKind::OrOr:
+        return InfixInfo{2, false};
+    case TokenKind::AndAnd:
+        return InfixInfo{3, false};
+    case TokenKind::Eq:
+    case TokenKind::NotEq:
+        return InfixInfo{4, false};
+    case TokenKind::Lt:
+    case TokenKind::Gt:
+    case TokenKind::Le:
+    case TokenKind::Ge:
+        return InfixInfo{5, false};
+    case TokenKind::Plus:
+    case TokenKind::Minus:
+        return InfixInfo{6, false};
+    case TokenKind::Star:
+    case TokenKind::Slash:
+    case TokenKind::Percent:
+        return InfixInfo{7, false};
+    default:
+        return std::nullopt;
+    }
+}
+
+bool isAssignOp(TokenKind kind)
+{
+    return infixInfo(kind) && infixInfo(kind)->lbp == 1;
+}
+
+bool isTypeToken(TokenKind kind)
+{
+    return kind == TokenKind::TypeInt || kind == TokenKind::TypeFloat || kind == TokenKind::TypeBool ||
+           kind == TokenKind::TypeString || kind == TokenKind::TypeChar;
+}
+
+std::string describe(const Token &token)
+{
+    if (token.kind == TokenKind::Eof)
+        return "end of file";
+    return "'" + token.text + "'";
+}
+
+template <class T> ExprPtr makeExpr(int line, int col, T node)
+{
+    return std::make_unique<Expr>(Expr{std::move(node), line, col});
+}
+template <class T> ExprPtr makeExpr(const Token &at, T node)
+{
+    return makeExpr(at.line, at.col, std::move(node));
+}
+template <class T> StmtPtr makeStmt(const Token &at, T node)
+{
+    return std::make_unique<Stmt>(Stmt{std::move(node), at.line, at.col});
+}
+
+class Parser
+{
+  public:
+    explicit Parser(const std::vector<Token> &tokens) : toks_(tokens) {}
+
+    ParseResult run()
+    {
+        Program program;
+        while (!check(TokenKind::Eof))
+        {
+            size_t start = pos_;
+            try
+            {
+                program.items.push_back(check(TokenKind::KwFunc) ? parseFunc() : parseStatement());
+            }
+            catch (Abort &)
+            {
+                synchronize();
+                if (pos_ == start)
+                    advance();
+            }
+        }
+        return {std::move(program), std::move(errors_)};
+    }
+
+  private:
+    const std::vector<Token> &toks_;
+    size_t pos_ = 0;
+    std::vector<Diagnostic> errors_;
+
+    const Token &peek() const { return toks_[pos_]; }
+    bool check(TokenKind kind) const { return peek().kind == kind; }
+
+    const Token &advance()
+    {
+        const Token &token = toks_[pos_];
+        if (token.kind != TokenKind::Eof)
+            ++pos_;
+        return token;
+    }
+
+    bool match(TokenKind kind)
+    {
+        if (!check(kind))
+            return false;
+        advance();
+        return true;
+    }
+
+    [[noreturn]] void fail(const Token &at, std::string message)
+    {
+        errors_.push_back({at.line, at.col, std::move(message)});
+        throw Abort{};
+    }
+
+    const Token &expect(TokenKind kind, const std::string &what)
+    {
+        if (!check(kind))
+            fail(peek(), "expected " + what + " but found " + describe(peek()));
+        return advance();
+    }
+
+    // After an error, skip to a place where a new statement plausibly starts.
+    void synchronize()
+    {
+        while (!check(TokenKind::Eof))
+        {
+            if (pos_ > 0 && toks_[pos_ - 1].kind == TokenKind::Semicolon)
+                return;
+            switch (peek().kind)
+            {
+            case TokenKind::KwFunc:
+            case TokenKind::KwIf:
+            case TokenKind::KwWhile:
+            case TokenKind::KwFor:
+            case TokenKind::KwReturn:
+            case TokenKind::RBrace:
+                return;
+            default:
+                if (isTypeToken(peek().kind))
+                    return;
+                advance();
+            }
+        }
+    }
+
+    Type parseType()
+    {
+        const Token &token = peek();
+        switch (token.kind)
+        {
+        case TokenKind::TypeInt:
+            advance();
+            return Type::Int;
+        case TokenKind::TypeFloat:
+            advance();
+            return Type::Float;
+        case TokenKind::TypeBool:
+            advance();
+            return Type::Bool;
+        case TokenKind::TypeString:
+            advance();
+            return Type::String;
+        case TokenKind::TypeChar:
+            advance();
+            return Type::Char;
+        default:
+            fail(token, "expected a type but found " + describe(token));
+        }
+    }
+
+    StmtPtr parseFunc()
+    {
+        const Token &keyword = advance();
+        FuncDecl func;
+        func.name = expect(TokenKind::Identifier, "a function name").text;
+        func.ret = Type::Void;
+        expect(TokenKind::LParen, "'('");
+        if (!check(TokenKind::RParen))
+        {
+            do
+            {
+                Type type = parseType();
+                func.params.push_back({type, expect(TokenKind::Identifier, "a parameter name").text});
+            } while (match(TokenKind::Comma));
+        }
+        expect(TokenKind::RParen, "')'");
+        if (match(TokenKind::Arrow))
+            func.ret = match(TokenKind::TypeVoid) ? Type::Void : parseType();
+        func.body = parseBlock();
+        return makeStmt(keyword, std::move(func));
+    }
+
+    Block parseBlock()
+    {
+        expect(TokenKind::LBrace, "'{'");
+        Block block;
+        while (!check(TokenKind::RBrace) && !check(TokenKind::Eof))
+        {
+            size_t start = pos_;
+            try
+            {
+                block.stmts.push_back(parseStatement());
+            }
+            catch (Abort &)
+            {
+                synchronize();
+                if (pos_ == start && !check(TokenKind::RBrace))
+                    advance();
+            }
+        }
+        expect(TokenKind::RBrace, "'}'");
+        return block;
+    }
+
+    StmtPtr parseStatement()
+    {
+        const Token &token = peek();
+        if (isTypeToken(token.kind))
+        {
+            StmtPtr decl = parseVarDecl();
+            expect(TokenKind::Semicolon, "';'");
+            return decl;
+        }
+        switch (token.kind)
+        {
+        case TokenKind::KwIf:
+            return parseIf();
+        case TokenKind::KwWhile:
+            return parseWhile();
+        case TokenKind::KwFor:
+            return parseFor();
+        case TokenKind::KwReturn:
+            return parseReturn();
+        case TokenKind::LBrace:
+            return makeStmt(token, parseBlock());
+        case TokenKind::KwFunc:
+            fail(token, "functions can only be declared at the top level");
+        default:
+        {
+            ExprPtr expr = parseExpression();
+            expect(TokenKind::Semicolon, "';'");
+            return makeStmt(token, ExprStmt{std::move(expr)});
+        }
+        }
+    }
+
+    StmtPtr parseVarDecl()
+    {
+        const Token &start = peek();
+        Type type = parseType();
+        std::string name = expect(TokenKind::Identifier, "a variable name").text;
+        expect(TokenKind::Assign, "'='");
+        return makeStmt(start, VarDecl{type, std::move(name), parseExpression()});
+    }
+
+    IfBranch parseBranch()
+    {
+        expect(TokenKind::LParen, "'('");
+        ExprPtr cond = parseExpression();
+        expect(TokenKind::RParen, "')'");
+        return {std::move(cond), parseBlock()};
+    }
+
+    StmtPtr parseIf()
+    {
+        const Token &keyword = advance();
+        If node;
+        node.branches.push_back(parseBranch());
+        while (match(TokenKind::KwElif))
+            node.branches.push_back(parseBranch());
+        if (match(TokenKind::KwElse))
+            node.otherwise = parseBlock();
+        return makeStmt(keyword, std::move(node));
+    }
+
+    StmtPtr parseWhile()
+    {
+        const Token &keyword = advance();
+        expect(TokenKind::LParen, "'('");
+        ExprPtr cond = parseExpression();
+        expect(TokenKind::RParen, "')'");
+        return makeStmt(keyword, While{std::move(cond), parseBlock()});
+    }
+
+    StmtPtr parseFor()
+    {
+        const Token &keyword = advance();
+        expect(TokenKind::LParen, "'('");
+        For node;
+        if (!check(TokenKind::Semicolon))
+        {
+            if (isTypeToken(peek().kind))
+            {
+                node.init = parseVarDecl();
+            }
+            else
+            {
+                const Token &start = peek();
+                node.init = makeStmt(start, ExprStmt{parseExpression()});
+            }
+        }
+        expect(TokenKind::Semicolon, "';'");
+        if (!check(TokenKind::Semicolon))
+            node.cond = parseExpression();
+        expect(TokenKind::Semicolon, "';'");
+        if (!check(TokenKind::RParen))
+            node.step = parseExpression();
+        expect(TokenKind::RParen, "')'");
+        node.body = parseBlock();
+        return makeStmt(keyword, std::move(node));
+    }
+
+    StmtPtr parseReturn()
+    {
+        const Token &keyword = advance();
+        Return node;
+        if (!check(TokenKind::Semicolon))
+            node.value = parseExpression();
+        expect(TokenKind::Semicolon, "';'");
+        return makeStmt(keyword, std::move(node));
+    }
+
+    // Pratt loop: keep absorbing operators whose binding power is at least minBp.
+    ExprPtr parseExpression(int minBp = 0)
+    {
+        ExprPtr lhs = parsePrefix();
+        for (;;)
+        {
+            const Token &op = peek();
+            auto info = infixInfo(op.kind);
+            if (!info || info->lbp < minBp)
+                break;
+            advance();
+            ExprPtr rhs = parseExpression(info->rightAssoc ? info->lbp : info->lbp + 1);
+            if (isAssignOp(op.kind))
+            {
+                auto *target = std::get_if<Ident>(&lhs->node);
+                if (!target)
+                    fail(op, "left side of '" + op.text + "' must be a variable");
+                lhs = makeExpr(op, Assign{op.kind, target->name, std::move(rhs)});
+            }
+            else
+            {
+                lhs = makeExpr(op, Binary{op.kind, std::move(lhs), std::move(rhs)});
+            }
+        }
+        return lhs;
+    }
+
+    ExprPtr parsePrefix()
+    {
+        const Token &token = peek();
+        if (token.kind == TokenKind::Minus || token.kind == TokenKind::Bang)
+        {
+            advance();
+            return makeExpr(token, Unary{token.kind, parseExpression(UnaryBp)});
+        }
+        return parsePostfix();
+    }
+
+    ExprPtr parsePostfix()
+    {
+        ExprPtr expr = parsePrimary();
+        for (;;)
+        {
+            const Token &token = peek();
+            if (token.kind == TokenKind::LParen)
+            {
+                auto *callee = std::get_if<Ident>(&expr->node);
+                if (!callee)
+                    fail(token, "only a function name can be called");
+                advance();
+                Call call{callee->name, {}};
+                if (!check(TokenKind::RParen))
+                {
+                    do
+                    {
+                        call.args.push_back(parseExpression());
+                    } while (match(TokenKind::Comma));
+                }
+                expect(TokenKind::RParen, "')'");
+                expr = makeExpr(expr->line, expr->col, std::move(call));
+            }
+            else if (token.kind == TokenKind::PlusPlus || token.kind == TokenKind::MinusMinus)
+            {
+                auto *target = std::get_if<Ident>(&expr->node);
+                if (!target)
+                    fail(token, "operand of '" + token.text + "' must be a variable");
+                advance();
+                expr = makeExpr(expr->line, expr->col, IncDec{token.kind, target->name});
+            }
+            else
+            {
+                return expr;
+            }
+        }
+    }
+
+    ExprPtr parsePrimary()
+    {
+        const Token &token = peek();
+        switch (token.kind)
+        {
+        case TokenKind::IntLiteral:
+            advance();
+            try
+            {
+                return makeExpr(token, IntLit{std::stoll(token.text)});
+            }
+            catch (const std::out_of_range &)
+            {
+                fail(token, "integer literal is too large");
+            }
+        case TokenKind::FloatLiteral:
+            advance();
+            return makeExpr(token, FloatLit{std::stod(token.text)});
+        case TokenKind::StringLiteral:
+            advance();
+            return makeExpr(token, StringLit{token.text});
+        case TokenKind::CharLiteral:
+            advance();
+            return makeExpr(token, CharLit{token.text[0]});
+        case TokenKind::KwTrue:
+        case TokenKind::KwFalse:
+            advance();
+            return makeExpr(token, BoolLit{token.kind == TokenKind::KwTrue});
+        case TokenKind::Identifier:
+            advance();
+            return makeExpr(token, Ident{token.text});
+        case TokenKind::LParen:
+        {
+            advance();
+            ExprPtr inner = parseExpression();
+            expect(TokenKind::RParen, "')'");
+            return inner;
+        }
+        default:
+            fail(token, "expected an expression but found " + describe(token));
+        }
+    }
+};
+
+} // namespace
+
+ParseResult parse(const std::vector<Token> &tokens)
+{
+    return Parser(tokens).run();
+}
