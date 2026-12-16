@@ -2,7 +2,12 @@ NikLang grammar (EBNF).  ""  terminal,  []  optional,  {}  zero or more,  |  alt
 
 program       : { item } EOF
 
-item          : function_decl | statement
+item          : import | export | function_decl | class_decl | extern_decl | statement
+import        : "import" "{" IDENT { "," IDENT } "}" "from" STRING ";"
+export        : "export" ( function_decl | class_decl | const_decl )
+extern_decl   : "extern" "func" IDENT "(" [ params ] ")" "->" ( type | "void" ) ";"
+class_decl    : "class" IDENT "{" { field | function_decl } "}"
+field         : type IDENT ";"
 
 function_decl : "func" IDENT "(" [ params ] ")" [ "->" ( type | "void" ) ] block
 params        : param { "," param }
@@ -14,6 +19,7 @@ base_type     : "int" | "float" | "bool" | "string" | "char"
 block         : "{" { statement } "}"
 
 statement     : var_decl ";"
+              | const_decl
               | if_stmt
               | while_stmt
               | for_stmt
@@ -26,6 +32,7 @@ statement     : var_decl ";"
               | expression ";"
 
 var_decl      : type IDENT [ "=" expression ]
+const_decl    : "const" type IDENT "=" expression ";"
 if_stmt       : "if" "(" expression ")" block { "elif" "(" expression ")" block } [ "else" block ]
 while_stmt    : "while" "(" expression ")" block
 for_stmt      : "for" "(" [ var_decl | expression ] ";" [ expression ] ";" [ expression ] ")" block
@@ -41,9 +48,9 @@ comparison    : term { ( "<" | ">" | "<=" | ">=" ) term }
 term          : factor { ( "+" | "-" ) factor }
 factor        : unary { ( "*" | "/" | "%" ) unary }
 unary         : ( "-" | "!" ) unary | postfix
-postfix       : primary { "(" [ arguments ] ")" | "[" expression "]" | "." IDENT "(" [ arguments ] ")" | "++" | "--" }
+postfix       : primary { "(" [ arguments ] ")" | "[" expression "]" | "." IDENT [ "(" [ arguments ] ")" ] | "++" | "--" }
 arguments     : expression { "," expression }
-primary       : INT | FLOAT | STRING | CHAR | template | array_literal | "true" | "false" | IDENT | "(" expression ")"
+primary       : IDENT "{" [ IDENT ":" expression { "," IDENT ":" expression } ] "}" | "this" | INT | FLOAT | STRING | CHAR | template | array_literal | "true" | "false" | IDENT | "(" expression ")"
 array_literal : "[" [ expression { "," expression } ] "]"
 template      : "`" { TEMPLATE_TEXT | "${" expression "}" } "`"
 
@@ -71,6 +78,16 @@ Errors
     "runtime error: message" and exit code 1.
   - A finally block runs on every way out of its try: normal end, catch, return, break, continue and errors. It cannot
     itself return, break or continue out of the block.
+
+Constants, classes and modules
+  - const needs a type and a value and cannot be assigned again. It is shallow: const int[] xs still lets xs.push(1).
+  - A class holds fields and methods; this is explicit. Point { x: 1 } builds an object, omitted fields are zero values.
+    Classes are references, like arrays. extends, override, super, interface, private, public, new and constructor are
+    reserved for later.
+  - import and export, file paths and libraries: see docs/ROADMAP.md. Statements may appear at the top level only in the
+    main file; other files hold imports, declarations and variable or constant declarations. Only func, class and const
+    can be exported.
+  - extern func declares a C function the linker resolves; it is meant for the standard library.
 
 Defaults
   - A variable declared without a value holds the zero value of its type: 0, 0.0, false, "", '\0'.

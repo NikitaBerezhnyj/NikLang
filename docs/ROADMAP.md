@@ -7,7 +7,7 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, and v0.2.0 (strin
 - [x] Semantic analysis: scopes, types, int -> float widening, builtins (stage 3)
 - [x] LLVM IR codegen and runtime (stage 4)
 - [x] break / continue
-- [ ] `const`
+- [ ] `const`: a variable that cannot be assigned again (shallow: the contents of a const list can still change)
 
 ## Builtins
 
@@ -26,9 +26,11 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, and v0.2.0 (strin
 - [ ] Type inference for locals (`let x = 5;`)
 - [x] Errors: `throw` a string, `try` / `catch (string e)` / `finally`; runtime errors are catchable
 - [ ] Error values richer than a string (a type with fields, once structs exist); several `catch` clauses by type
-- [ ] structs, then `impl` methods, enums, `match`
+- [ ] Classes with fields and methods, then enums, `match`
+- [ ] Object-oriented programming: `extends`, `override`, `super`, `interface`, `private` / `public`, constructors
 - [ ] Modules: `import` / `export`, several files per build
-- [ ] Standard library: math, file I/O, command-line arguments
+- [ ] `extern func` declarations of C functions
+- [ ] Standard library: `std/math`, then file I/O, command-line arguments
 - [ ] Function values / lambdas
 
 ## Decide before strings and arrays
@@ -46,8 +48,9 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, and v0.2.0 (strin
 - **v0.2.0, data (done).** `break`/`continue` (done), memory strategy for heap values (allocate through one runtime
   function and never free), strings (`+`, `len`, `s[i]`, comparison, `substring`, `indexOf`), arrays and lists,
   bounds-checked indexing with a readable runtime error. Released when all of that works on the three platforms.
-- **v0.3.0, errors.** `try` / `catch` / `finally`, catchable runtime errors.
-- **v0.4.0, structure.** `struct`, `impl` methods, modules (`import` / `export`).
+- **v0.3.0, structure.** Errors (`throw`, `try` / `catch` / `finally`, catchable runtime errors; done), `const`,
+  classes, modules (`import` / `export`), `extern func` and `std/math`.
+- **v0.4.0, object-oriented programming.** Inheritance, `override`, interfaces, access modifiers, constructors.
 - Maps wait until the language has a way to write types with parameters.
 
 ## Arrays and lists (decided)
@@ -56,3 +59,42 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, and v0.2.0 (strin
 - `int[] a = [1, 2, 3];` is a list that can grow with `push` and shrink with `pop`.
 - `int[3] a;` holds three zeros, `int[] a;` is empty.
 - `len`, `push` and `pop` are methods: `a.len()`, `a.push(x)`, `a.pop()`. Other built-ins stay plain functions: `print`, `substring(s, from, count)`.
+
+## Classes (decided)
+
+```
+class Point {
+    float x;
+    float y;
+
+    func length() -> float { return sqrt(this.x * this.x + this.y * this.y); }
+    func moveBy(float dx) { this.x += dx; }
+}
+
+Point p = Point { x: 1, y: 2 };   // fields left out get their zero value
+```
+
+- Fields first or mixed with methods inside one block. Methods are called as `p.length()`; `this` is explicit.
+- A class is a reference, like an array: `Point q = p;` shares the object.
+- Reserved now for v0.4.0: `extends`, `override`, `super`, `interface`, `private`, `public`, `new`, `constructor`.
+- Every object starts with a hidden type-tag slot and `this` is the first hidden parameter of a method, so virtual calls
+  can be added later without changing the layout.
+
+## Modules and libraries (decided)
+
+- A path starting with `./` or `../` is a file relative to the importing file; any other path is a library by name:
+
+```
+import { Point, distance } from "./geometry.nl";
+import { sqrt, PI } from "std/math";
+```
+
+- Only `export func`, `export class` and `export const` can be imported. Variables cannot be exported.
+- Statements are allowed at the top level only in the main file. An imported file may contain imports, declarations
+  and variable or constant declarations; their initializers run at program start, imported files first. Import cycles
+  are an error.
+- All files are compiled into one program; names are prefixed with their file so equal names in different files do not
+  clash. Names that are not exported stay private to the file.
+- The standard library (`std/*.nl`) is written in NikLang, embedded in the compiler like the runtime, and reaches C
+  through `extern func sqrt(float x) -> float;`. Built-ins such as `print` need no import.
+- Third-party packages and a package manager are not planned for this release.
