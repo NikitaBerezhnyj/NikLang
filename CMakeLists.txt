@@ -12,7 +12,17 @@ file(READ runtime/rt.c NIKLANG_RUNTIME_SOURCE)
 file(WRITE ${CMAKE_BINARY_DIR}/generated/runtime_source.inc "R\"NLRT(${NIKLANG_RUNTIME_SOURCE})NLRT\"")
 
 add_executable(niklang src/main.cpp src/lexer.cpp src/ast.cpp src/parser.cpp src/sema.cpp src/codegen.cpp
-  src/toolchain.cpp)
+  src/toolchain.cpp src/loader.cpp)
+# The standard library (lib/*.nl) is embedded the same way, one entry per module, imported as "std/<name>".
+file(GLOB NIKLANG_STD_FILES CONFIGURE_DEPENDS lib/*.nl)
+set(NIKLANG_STD_ENTRIES "")
+foreach(std_file ${NIKLANG_STD_FILES})
+  get_filename_component(std_name ${std_file} NAME_WE)
+  file(READ ${std_file} std_text)
+  string(APPEND NIKLANG_STD_ENTRIES "{\"std/${std_name}\", R\"NLSTD(${std_text})NLSTD\"},\n")
+endforeach()
+file(WRITE ${CMAKE_BINARY_DIR}/generated/std_sources.inc "${NIKLANG_STD_ENTRIES}")
+
 target_include_directories(niklang PRIVATE ${CMAKE_BINARY_DIR}/generated)
 target_compile_definitions(niklang PRIVATE NIKLANG_VERSION="${PROJECT_VERSION}")
 
@@ -86,3 +96,9 @@ add_golden_test(run_classes test/run/classes.nl -r test/run/classes.expected)
 add_golden_test(run_print_throws test/run/print_throws.nl -r test/run/print_throws.expected)
 add_golden_test(ast_modules test/parser/modules.nl -p test/golden/modules.ast)
 add_golden_test(ast_module_errors test/parser/module_errors.nl -p test/golden/module_errors.ast)
+add_golden_test(check_extern test/sema/errors_extern.nl -c test/golden/sema_extern.check)
+add_golden_test(run_std_math test/run/std_math.nl -r test/run/std_math.expected)
+add_golden_test(run_modules test/modules/basic/main.nl -r test/modules/basic/main.expected)
+add_golden_test(check_modules_load test/modules/errors/main.nl -c test/golden/modules_errors.check)
+add_golden_test(check_modules_cycle test/modules/cycle/main.nl -c test/golden/modules_cycle.check)
+add_golden_test(check_modules_access test/modules/access/main.nl -c test/golden/modules_access.check)

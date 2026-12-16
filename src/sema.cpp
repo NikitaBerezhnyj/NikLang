@@ -12,7 +12,27 @@ struct Symbol
 {
     Type type;
     bool isConst = false;
+    std::string symbol; // program-wide global name of an imported constant, empty for the file's own variables
 };
+
+// What a file offers to the files that import it.
+struct Export
+{
+    enum class Kind
+    {
+        Func,
+        Class,
+        Const
+    } kind;
+    std::string symbol;
+    Type type = Type::Error; // Const only
+};
+
+// "m1.Point" is the program-wide name of a class; people see "Point".
+std::string shortName(const std::string &name)
+{
+    return name.substr(name.rfind('.') + 1);
+}
 
 struct ClassInfo
 {
@@ -109,30 +129,30 @@ bool returns(const Block &block)
 class Analyzer
 {
   public:
-    explicit Analyzer(Program &program) : program_(program) {}
+    explicit Analyzer(Project &project) : project_(project), exports_(project.modules.size())
+    {
+        for (const auto &entry : funcs_)
+            builtins_.insert(entry.first);
+    }
 
     std::vector<Diagnostic> run()
     {
-        for (const StmtPtr &item : program_.items)
-            if (auto *cls = std::get_if<ClassDecl>(&item->node))
-                declareClass(*cls, *item);
-        for (const StmtPtr &item : program_.items)
-        {
-            if (auto *cls = std::get_if<ClassDecl>(&item->node))
-                declareMembers(*cls, *item);
-            else if (auto *func = std::get_if<FuncDecl>(&item->node))
-                declareFunction(*func, *item);
-        }
-
-        scopes_.emplace_back();
-        for (StmtPtr &item : program_.items)
-            checkStmt(*item);
+        for (module_ = 0; module_ < project_.modules.size(); ++module_)
+            checkModule(project_.modules[module_]);
         return std::move(errors_);
     }
 
   private:
-    Program &program_;
+    Project &project_;
+    size_t module_ = 0;
+    std::string prefix_; // of the module being checked
+    std::string file_;
     std::vector<Diagnostic> errors_;
+    std::unordered_set<std::string> builtins_;
+    std::unordered_set<const ClassDecl *> accepted_;
+    std::unordered_map<std::string, std::string> visibleFuncs_;    // name in this file -> program-wide name
+    std::unordered_map<std::string, std::string> visibleClasses_;  // likewise
+    std::vector<std::unordered_map<std::string, Export>> exports_; // per module, by name
     std::vector<std::unordered_map<std::string, Symbol>> scopes_;
     std::optional<Type> expected_; // type the enclosing context wants for the expression being checked
     std::unordered_map<std::string, ClassInfo> classes_;
@@ -155,7 +175,18 @@ class Analyzer
 
     template <class Node> void error(const Node &at, std::string message)
     {
-        errors_.push_back({at.line, at.col, std::move(message)});
+        errors_.push_back({at.line, at.col, std::move(message), file_});
+    }
+
+    const Symbol *findSymbol(const std::string &name) const
+    {
+        for (auto scope = scopes_.rbegin(); scope != scopes_.rend(); ++scope)
+        {
+            auto it = scope->find(name);
+            if (it != scope->end())
+                return &it->second;
+        }
+        return nullptr;
     }
 
     const Type *find(const std::string &name) const
@@ -186,56 +217,136 @@ class Analyzer
             error(at, "'this' is reserved");
         else if (find(name))
             error(at, "'" + name + "' is already declared");
-        else if (classes_.count(name))
+        else if (visibleClasses_.count(name))
             error(at, "'" + name + "' is already the name of a class");
-        else if (funcs_.count(name))
+        else if (visibleFuncs_.count(name))
             error(at, "'" + name + "' is already the name of a function");
         else
-            scopes_.back()[name] = {type, isConst};
+            scopes_.back()[name] = {type, isConst, ""};
     }
 
     const Type *variable(const std::string &name, const Expr &at)
     {
         const Type *type = find(name);
         if (!type)
-            error(at, funcs_.count(name) ? "'" + name + "' is a function, not a variable"
-                                         : "undeclared variable '" + name + "'");
+            error(at, visibleFuncs_.count(name) ? "'" + name + "' is a function, not a variable"
+                                                : "undeclared variable '" + name + "'");
         return type;
     }
 
-    bool knownType(const Type &type, const Stmt &at)
+    // Replaces the class names a type mentions with their program-wide names.
+    bool resolveType(Type &type, const Stmt &at)
     {
         if (type.elem)
-            return knownType(*type.elem, at);
-        if (type.kind != TypeKind::Class || classes_.count(type.name))
+        {
+            Type inner = *type.elem;
+            bool ok = resolveType(inner, at);
+            type.elem = std::make_shared<const Type>(std::move(inner));
+            return ok;
+        }
+        if (type.kind != TypeKind::Class)
             return true;
-        error(at, "unknown type '" + type.name + "'");
-        return false;
+        auto visible = visibleClasses_.find(type.name);
+        if (visible == visibleClasses_.end())
+        {
+            error(at, "unknown type '" + type.name + "'");
+            return false;
+        }
+        type.name = visible->second;
+        return true;
+    }
+
+    void checkModule(Module &mod)
+    {
+        prefix_ = mod.prefix;
+        file_ = mod.path;
+        visibleFuncs_.clear();
+        visibleClasses_.clear();
+        for (const std::string &name : builtins_)
+            visibleFuncs_[name] = name;
+        scopes_.clear();
+        scopes_.emplace_back();
+
+        for (StmtPtr &item : mod.program.items)
+            if (auto *import = std::get_if<ImportDecl>(&item->node))
+                bindImport(*import, *item);
+        for (StmtPtr &item : mod.program.items)
+            if (auto *cls = std::get_if<ClassDecl>(&item->node))
+                declareClass(*cls, *item);
+        for (StmtPtr &item : mod.program.items)
+        {
+            if (auto *cls = std::get_if<ClassDecl>(&item->node))
+                declareMembers(*cls, *item);
+            else if (auto *func = std::get_if<FuncDecl>(&item->node))
+                declareFunction(*func, *item);
+        }
+        for (StmtPtr &item : mod.program.items)
+            checkStmt(*item);
+        for (StmtPtr &item : mod.program.items)
+            if (auto *var = std::get_if<VarDecl>(&item->node); var && var->exported)
+                if (const Symbol *symbol = findSymbol(var->name))
+                    exports_[module_][var->name] = {Export::Kind::Const, prefix_ + var->name, symbol->type};
+    }
+
+    void bindImport(const ImportDecl &import, const Stmt &at)
+    {
+        if (import.module < 0)
+            return;
+        const auto &offered = exports_[import.module];
+        for (const std::string &name : import.names)
+        {
+            auto found = offered.find(name);
+            if (found == offered.end())
+            {
+                error(at, "'" + import.from + "' does not export '" + name + "'");
+                continue;
+            }
+            if (visibleFuncs_.count(name) || visibleClasses_.count(name) || scopes_[0].count(name))
+            {
+                error(at, "'" + name + "' is already declared");
+                continue;
+            }
+            const Export &item = found->second;
+            if (item.kind == Export::Kind::Func)
+                visibleFuncs_[name] = item.symbol;
+            else if (item.kind == Export::Kind::Class)
+                visibleClasses_[name] = item.symbol;
+            else
+                scopes_[0][name] = {item.type, true, item.symbol};
+        }
     }
 
     void declareClass(const ClassDecl &cls, const Stmt &at)
     {
-        if (classes_.count(cls.name) || funcs_.count(cls.name))
+        if (visibleClasses_.count(cls.name) || visibleFuncs_.count(cls.name) || scopes_[0].count(cls.name))
+        {
             error(at, "'" + cls.name + "' is already declared");
-        else
-            classes_[cls.name];
+            return;
+        }
+        visibleClasses_[cls.name] = prefix_ + cls.name;
+        classes_[prefix_ + cls.name];
+        accepted_.insert(&cls);
+        if (cls.exported)
+            exports_[module_][cls.name] = {Export::Kind::Class, prefix_ + cls.name};
     }
 
     // Fields and method signatures are registered before any body is checked, so classes can refer to each other.
-    void declareMembers(const ClassDecl &cls, const Stmt &at)
+    void declareMembers(ClassDecl &cls, const Stmt &at)
     {
-        ClassInfo &info = classes_[cls.name];
-        for (const Param &field : cls.fields)
+        if (!accepted_.count(&cls))
+            return;
+        ClassInfo &info = classes_[prefix_ + cls.name];
+        for (Param &field : cls.fields)
         {
             bool clash = false;
             for (const Param &seen : info.fields)
                 clash = clash || seen.name == field.name;
             if (clash)
                 error(at, "field '" + field.name + "' is declared twice in '" + cls.name + "'");
-            else if (knownType(field.type, at))
+            else if (resolveType(field.type, at))
                 info.fields.push_back(field);
         }
-        for (const FuncDecl &method : cls.methods)
+        for (FuncDecl &method : cls.methods)
         {
             if (info.methodReturns.count(method.name))
             {
@@ -246,10 +357,10 @@ class Analyzer
                 if (field.name == method.name)
                     error(at, "'" + method.name + "' is both a field and a method of '" + cls.name + "'");
             std::vector<Type> params;
-            bool ok = knownType(method.ret, at);
-            for (const Param &p : method.params)
+            bool ok = resolveType(method.ret, at);
+            for (Param &p : method.params)
             {
-                ok = knownType(p.type, at) && ok;
+                ok = resolveType(p.type, at) && ok;
                 params.push_back(p.type);
             }
             info.methodParams[method.name] = std::move(params);
@@ -257,21 +368,33 @@ class Analyzer
         }
     }
 
-    void declareFunction(const FuncDecl &func, const Stmt &at)
+    void declareFunction(FuncDecl &func, const Stmt &at)
     {
-        if (funcs_.count(func.name) || classes_.count(func.name))
+        if (visibleFuncs_.count(func.name) || visibleClasses_.count(func.name) || scopes_[0].count(func.name))
         {
             error(at, "function '" + func.name + "' is already declared");
             return;
         }
-        bool ok = knownType(func.ret, at);
+        bool ok = resolveType(func.ret, at);
         FuncSig sig{{}, ok ? func.ret : Type::Error};
-        for (const Param &p : func.params)
+        for (Param &p : func.params)
         {
-            ok = knownType(p.type, at) && ok;
+            ok = resolveType(p.type, at) && ok;
             sig.params.push_back(p.type);
         }
-        funcs_[func.name] = std::move(sig);
+        if (func.isExtern)
+        {
+            auto plain = [](const Type &t) { return t == Type::Int || t == Type::Float || t == Type::String; };
+            bool allowed = plain(func.ret) || func.ret == Type::Void;
+            for (const Param &p : func.params)
+                allowed = allowed && plain(p.type);
+            if (!allowed)
+                error(at, "extern functions can only use int, float and string");
+        }
+        funcs_[prefix_ + func.name] = std::move(sig);
+        visibleFuncs_[func.name] = prefix_ + func.name;
+        if (func.exported)
+            exports_[module_][func.name] = {Export::Kind::Func, prefix_ + func.name};
     }
 
     void checkStmt(Stmt &s)
@@ -296,7 +419,7 @@ class Analyzer
 
     void check(VarDecl &n, const Stmt &s)
     {
-        knownType(n.type, s);
+        resolveType(n.type, s);
         if (n.init)
         {
             Type init = valueOf(*n.init, &n.type);
@@ -366,6 +489,7 @@ class Analyzer
         checkBlock(n.body);
         if (n.handler)
         {
+            resolveType(n.handler->type, s);
             if (n.handler->type != Type::String)
                 error(s, "'catch' can only receive a 'string' but declares " + quote(n.handler->type));
             scopes_.emplace_back();
@@ -415,7 +539,9 @@ class Analyzer
 
     void check(ClassDecl &n, const Stmt &s)
     {
-        Type self = Type::classType(n.name);
+        if (!accepted_.count(&n))
+            return;
+        Type self = Type::classType(prefix_ + n.name);
         for (FuncDecl &method : n.methods)
             checkFunction(method, s, &self);
     }
@@ -424,6 +550,8 @@ class Analyzer
 
     void checkFunction(FuncDecl &n, const Stmt &s, const Type *self)
     {
+        if (n.isExtern)
+            return;
         currentRet_ = n.ret;
         scopes_.emplace_back();
         if (self)
@@ -491,21 +619,24 @@ class Analyzer
         for (const Param &field : info.fields)
             if (field.name == n.name)
                 return field.type;
-        error(e, info.methodReturns.count(n.name) ? "'" + n.name + "' is a method, call it as " + n.name + "(...)"
-                                                  : "class '" + base.name + "' has no field '" + n.name + "'");
+        error(e, info.methodReturns.count(n.name)
+                     ? "'" + n.name + "' is a method, call it as " + n.name + "(...)"
+                     : "class '" + shortName(base.name) + "' has no field '" + n.name + "'");
         return Type::Error;
     }
 
     Type infer(ClassLit &n, const Expr &e)
     {
-        auto it = classes_.find(n.name);
-        if (it == classes_.end())
+        auto visible = visibleClasses_.find(n.name);
+        if (visible == visibleClasses_.end())
         {
             for (FieldInit &init : n.fields)
                 valueOf(*init.value);
             error(e, "unknown type '" + n.name + "'");
             return Type::Error;
         }
+        n.name = visible->second;
+        auto it = classes_.find(n.name);
         std::unordered_set<std::string> seen;
         for (FieldInit &init : n.fields)
         {
@@ -515,7 +646,7 @@ class Analyzer
                     field = &candidate;
             Type value = valueOf(*init.value, field ? &field->type : nullptr);
             if (!field)
-                error(init, "class '" + n.name + "' has no field '" + init.name + "'");
+                error(init, "class '" + shortName(n.name) + "' has no field '" + init.name + "'");
             else if (!seen.insert(init.name).second)
                 error(init, "field '" + init.name + "' is given twice");
             else if (value != Type::Error && !assignable(field->type, value))
@@ -531,6 +662,8 @@ class Analyzer
     Type infer(Ident &n, const Expr &e)
     {
         const Type *type = variable(n.name, e);
+        if (const Symbol *symbol = type ? findSymbol(n.name) : nullptr)
+            n.symbol = symbol->symbol;
         return type ? *type : Type::Error;
     }
 
@@ -752,7 +885,7 @@ class Analyzer
         }
         if (params == info.methodParams.end())
         {
-            error(e, "class '" + receiver.name + "' has no method '" + n.callee + "'");
+            error(e, "class '" + shortName(receiver.name) + "' has no method '" + n.callee + "'");
             return Type::Error;
         }
         if (argTypes.size() != params->second.size())
@@ -786,7 +919,8 @@ class Analyzer
                               : "'" + n.callee + "' is a method: write value." + n.callee + "(...)");
             return Type::Error;
         }
-        auto it = funcs_.find(n.callee);
+        auto visible = visibleFuncs_.find(n.callee);
+        auto it = visible == visibleFuncs_.end() ? funcs_.end() : funcs_.find(visible->second);
         if (it == funcs_.end())
         {
             for (ExprPtr &arg : n.args)
@@ -797,6 +931,8 @@ class Analyzer
         }
 
         const FuncSig &sig = it->second;
+        if (!builtins_.count(n.callee))
+            n.symbol = visible->second;
         std::vector<Type> argTypes;
         for (size_t i = 0; i < n.args.size(); ++i)
         {
@@ -826,7 +962,7 @@ class Analyzer
 
 } // namespace
 
-std::vector<Diagnostic> analyze(Program &program)
+std::vector<Diagnostic> analyze(Project &project)
 {
-    return Analyzer(program).run();
+    return Analyzer(project).run();
 }

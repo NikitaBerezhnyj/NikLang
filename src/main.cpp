@@ -6,6 +6,7 @@
 
 #include "codegen.hpp"
 #include "lexer.hpp"
+#include "loader.hpp"
 #include "parser.hpp"
 #include "sema.hpp"
 #include "toolchain.hpp"
@@ -13,7 +14,8 @@
 static int report(const std::string &file, const std::vector<Diagnostic> &errors)
 {
     for (const Diagnostic &d : errors)
-        std::cerr << file << ':' << d.line << ':' << d.col << ": error: " << d.message << '\n';
+        std::cerr << (d.file.empty() ? file : d.file) << ':' << d.line << ':' << d.col << ": error: " << d.message
+                  << '\n';
     return 1;
 }
 
@@ -44,44 +46,47 @@ int main(int argc, char *argv[])
         return usage();
 
     std::string path = argv[1];
-    std::ifstream file(path, std::ios::binary);
-    if (!file)
+    if (flag == "-t" || flag == "-p")
     {
-        std::cerr << "Cannot open " << path << "\n";
-        return 1;
-    }
-    std::string source((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        std::ifstream file(path, std::ios::binary);
+        if (!file)
+        {
+            std::cerr << "Cannot open " << path << "\n";
+            return 1;
+        }
+        std::string source((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 
-    std::vector<Token> tokens = tokenize(source);
-    std::vector<Diagnostic> lexErrors;
-    for (const Token &token : tokens)
-    {
+        std::vector<Token> tokens = tokenize(source);
+        std::vector<Diagnostic> lexErrors;
+        for (const Token &token : tokens)
+        {
+            if (flag == "-t")
+                std::cout << token.line << ':' << token.col << ' ' << kindName(token.kind) << ' ' << token.text << '\n';
+            if (token.kind == TokenKind::Error)
+                lexErrors.push_back({token.line, token.col, token.text});
+        }
+        if (!lexErrors.empty())
+            return report(path, lexErrors);
         if (flag == "-t")
-            std::cout << token.line << ':' << token.col << ' ' << kindName(token.kind) << ' ' << token.text << '\n';
-        if (token.kind == TokenKind::Error)
-            lexErrors.push_back({token.line, token.col, token.text});
-    }
-    if (!lexErrors.empty())
-        return report(path, lexErrors);
-    if (flag == "-t")
-        return 0;
+            return 0;
 
-    ParseResult result = parse(tokens);
-    if (!result.errors.empty())
-        return report(path, result.errors);
-    if (flag == "-p")
-    {
+        ParseResult result = parse(tokens);
+        if (!result.errors.empty())
+            return report(path, result.errors);
         dump(result.program, std::cout);
         return 0;
     }
 
-    std::vector<Diagnostic> semaErrors = analyze(result.program);
+    LoadResult loaded = loadProject(path);
+    if (!loaded.errors.empty())
+        return report(path, loaded.errors);
+    std::vector<Diagnostic> semaErrors = analyze(loaded.project);
     if (!semaErrors.empty())
         return report(path, semaErrors);
     if (flag == "-c")
         return 0;
 
-    std::string ir = generate(result.program);
+    std::string ir = generate(loaded.project);
     if (flag == "--emit-ir")
     {
         std::cout << ir;

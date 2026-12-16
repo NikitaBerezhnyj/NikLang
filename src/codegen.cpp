@@ -252,20 +252,30 @@ struct Fn
 class Generator
 {
   public:
-    explicit Generator(const Program &program) : program_(program)
+    explicit Generator(const Project &project) : project_(project)
     {
-        for (const StmtPtr &item : program.items)
-            if (auto *cls = std::get_if<ClassDecl>(&item->node))
-                classes_[cls->name] = {cls, static_cast<int>(classes_.size())};
+        for (const Module &mod : project.modules)
+            for (const StmtPtr &item : mod.program.items)
+            {
+                if (auto *cls = std::get_if<ClassDecl>(&item->node))
+                    classes_[mod.prefix + cls->name] = {cls, static_cast<int>(classes_.size())};
+                else if (auto *func = std::get_if<FuncDecl>(&item->node))
+                    functions_by_symbol_[mod.prefix + func->name] = func;
+            }
     }
 
     std::string run()
     {
         Fn mainFn;
         fn_ = &mainFn;
-        scopes_.emplace_back();
-        for (const StmtPtr &item : program_.items)
-            genStmt(*item);
+        for (const Module &mod : project_.modules)
+        {
+            prefix_ = mod.prefix;
+            scopes_.clear();
+            scopes_.emplace_back();
+            for (const StmtPtr &item : mod.program.items)
+                genStmt(*item);
+        }
         terminate("ret i32 0");
         if (mainFn.propagates)
             mainFn.body += "propagate:\n  call void @nl_uncaught()\n  ret i32 1\n";
@@ -277,7 +287,10 @@ class Generator
     }
 
   private:
-    const Program &program_;
+    const Project &project_;
+    std::string prefix_; // of the module being generated
+    std::unordered_map<std::string, const FuncDecl *> functions_by_symbol_;
+    std::unordered_set<std::string> externs_;
     Fn *fn_ = nullptr;
     std::vector<std::unordered_map<std::string, Var>> scopes_;
     struct ClassInfo
@@ -481,7 +494,7 @@ class Generator
         std::string ptr;
         if (scopes_.size() == 1)
         {
-            ptr = "@nl." + name;
+            ptr = "@nl." + prefix_ + name;
             globals_ += ptr + " = global " + llvmType(type) + " " + staticZero(type) + "\n";
             if (isAggregate(type))
             {
@@ -676,15 +689,28 @@ class Generator
 
     void stmt(const Block &n) { genBlock(n); }
 
-    void stmt(const FuncDecl &n) { genFunction(n, n.name, nullptr); }
+    void stmt(const FuncDecl &n)
+    {
+        if (!n.isExtern)
+        {
+            genFunction(n, prefix_ + n.name, nullptr);
+            return;
+        }
+        if (!externs_.insert(n.name).second)
+            return;
+        std::string params;
+        for (const Param &p : n.params)
+            params += std::string(params.empty() ? "" : ", ") + llvmType(p.type);
+        functions_ += std::string("declare ") + llvmType(n.ret) + " @" + n.name + "(" + params + ")\n\n";
+    }
 
     void stmt(const ImportDecl &) {}
 
     void stmt(const ClassDecl &n)
     {
-        Type self = Type::classType(n.name);
+        Type self = Type::classType(prefix_ + n.name);
         for (const FuncDecl &method : n.methods)
-            genFunction(method, n.name + "." + method.name, &self);
+            genFunction(method, prefix_ + n.name + "." + method.name, &self);
     }
 
     void genFunction(const FuncDecl &n, const std::string &symbol, const Type *self)
@@ -835,8 +861,10 @@ class Generator
         return emitChecked(call);
     }
 
-    std::string val(const Ident &n, const Expr &)
+    std::string val(const Ident &n, const Expr &e)
     {
+        if (!n.symbol.empty())
+            return emit(std::string("load ") + llvmType(e.type) + ", ptr @nl." + n.symbol);
         const Var &var = lookup(n.name);
         return emit(std::string("load ") + llvmType(var.type) + ", ptr " + var.ptr);
     }
@@ -1029,10 +1057,7 @@ class Generator
 
     std::string genUserCall(const Call &n, const Expr &e)
     {
-        const FuncDecl *target = nullptr;
-        for (const StmtPtr &item : program_.items)
-            if (auto *f = std::get_if<FuncDecl>(&item->node); f && f->name == n.callee)
-                target = f;
+        const FuncDecl *target = functions_by_symbol_.at(n.symbol);
 
         std::string args;
         for (size_t i = 0; i < n.args.size(); ++i)
@@ -1041,14 +1066,16 @@ class Generator
             std::string value = convert(genExpr(*n.args[i]), n.args[i]->type, paramType);
             args += std::string(i ? ", " : "") + llvmType(paramType) + " " + value;
         }
-        std::string call = std::string("call ") + llvmType(e.type) + " @nl." + n.callee + "(" + args + ")";
+        std::string call = std::string("call ") + llvmType(e.type) +
+                           (target->isExtern ? " @" + target->name : " @nl." + n.symbol) + "(" + args + ")";
         if (e.type == Type::Void)
         {
             line(call);
-            checkError();
+            if (!target->isExtern)
+                checkError();
             return "";
         }
-        return emitChecked(call);
+        return target->isExtern ? emit(call) : emitChecked(call);
     }
 
     std::string genPrint(const Call &n)
@@ -1108,7 +1135,7 @@ class Generator
 
 } // namespace
 
-std::string generate(const Program &program)
+std::string generate(const Project &project)
 {
-    return Generator(program).run();
+    return Generator(project).run();
 }

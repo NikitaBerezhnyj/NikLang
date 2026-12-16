@@ -5,4 +5,4 @@
 #include "diag.hpp"
 
 // Checks names and types and fills in Expr::type. Returns every error found.
-std::vector<Diagnostic> analyze(Program &program);
+std::vector<Diagnostic> analyze(Project &project);

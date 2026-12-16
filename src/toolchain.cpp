@@ -19,6 +19,7 @@ const char *runtimeSource =
 
 #ifdef _WIN32
 const char *cCompiler = "gcc";
+const char *libraries = ""; // MinGW's C library already contains the math functions
 // The IR carries no target triple. Windows needs the MinGW one so the object links with MinGW's gcc.
 // -Wno-override-module: clang gives triple-less IR the host triple first, then warns when --target replaces it.
 const char *irFlags = " -Wno-override-module --target=x86_64-w64-windows-gnu";
@@ -30,6 +31,7 @@ int shell(const std::string &command)
 }
 #else
 const char *cCompiler = "cc";
+const char *libraries = " -lm"; // extern functions from std/math live in libm
 const char *irFlags = " -Wno-override-module -fPIC";
 
 int shell(const std::string &command)
@@ -69,7 +71,7 @@ bool buildExecutable(const std::string &ir, const fs::path &exe)
     std::ofstream(rt, std::ios::binary) << runtimeSource;
 
     bool ok = shell(quoted(std::string("clang")) + irFlags + " -c " + quoted(ll) + " -o " + quoted(obj)) == 0 &&
-              shell(quoted(std::string(cCompiler)) + " " + quoted(obj) + " " + quoted(rt) + " -o " + quoted(exe)) == 0;
+              shell(quoted(std::string(cCompiler)) + " " + quoted(obj) + " " + quoted(rt) + " -o " + quoted(exe) + libraries) == 0;
 
     std::error_code ignored;
     fs::remove(ll, ignored);
