@@ -1,0 +1,4 @@
+test/sema/errors_foreach.nl:2:1: error: 'len' expects a string, an array or a list but got 'int'
+test/sema/errors_foreach.nl:2:1: error: cannot index a value of type 'int'
+test/sema/errors_foreach.nl:3:1: error: cannot assign 'int' to 's' of type 'string'
+test/sema/errors_foreach.nl:4:22: error: 'x' is already declared

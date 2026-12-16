@@ -1,0 +1,6 @@
+test/parser/foreach_errors.nl:1:14: error: expected an expression but found ')'
+test/parser/foreach_errors.nl:1:18: error: expected an expression but found '}'
+test/parser/foreach_errors.nl:2:12: error: expected ';' but found '['
+test/parser/foreach_errors.nl:2:19: error: expected an expression but found '}'
+test/parser/foreach_errors.nl:3:8: error: expected a variable name but found 'in'
+test/parser/foreach_errors.nl:3:17: error: expected an expression but found '}'

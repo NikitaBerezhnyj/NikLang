@@ -40,6 +40,7 @@ const_decl    : "const" type IDENT "=" expression ";"
 if_stmt       : "if" "(" expression ")" block { "elif" "(" expression ")" block } [ "else" block ]
 while_stmt    : "while" "(" expression ")" block
 for_stmt      : "for" "(" [ var_decl | expression ] ";" [ expression ] ";" [ expression ] ")" block
+              | "for" "(" ( type | "var" ) IDENT "in" expression ")" block
 return_stmt   : "return" [ expression ] ";"
 try_stmt      : "try" block [ "catch" "(" "string" IDENT ")" block ] [ "finally" block ]
 

@@ -117,3 +117,6 @@ add_golden_test(check_inheritance test/sema/errors_inheritance.nl -c test/golden
 add_golden_test(ast_inheritance test/parser/inheritance.nl -p test/golden/inheritance.ast)
 add_golden_test(ast_inheritance_errors test/parser/inheritance_errors.nl -p test/golden/inheritance_errors.ast)
 add_golden_test(run_modules_inherit test/modules/inherit/main.nl -r test/modules/inherit/main.expected)
+add_golden_test(run_foreach test/run/foreach.nl -r test/run/foreach.expected)
+add_golden_test(check_foreach test/sema/errors_foreach.nl -c test/golden/sema_foreach.check)
+add_golden_test(ast_foreach_errors test/parser/foreach_errors.nl -p test/golden/foreach_errors.ast)
