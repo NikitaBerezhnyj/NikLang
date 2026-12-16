@@ -1,11 +1,14 @@
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <string>
 
+#include "codegen.hpp"
 #include "lexer.hpp"
 #include "parser.hpp"
 #include "sema.hpp"
+#include "toolchain.hpp"
 
 static int report(const std::string &file, const std::vector<Diagnostic> &errors)
 {
@@ -14,14 +17,25 @@ static int report(const std::string &file, const std::vector<Diagnostic> &errors
     return 1;
 }
 
+static int usage()
+{
+    std::cerr << "Usage: niklang <file.nl> (-t | -p | -c | --emit-ir | -r | -o <output.exe>)\n"
+                 "  -t        print tokens\n"
+                 "  -p        print the syntax tree\n"
+                 "  -c        check names and types\n"
+                 "  --emit-ir print LLVM IR\n"
+                 "  -r        build and run\n"
+                 "  -o <exe>  build an executable\n";
+    return 1;
+}
+
 int main(int argc, char *argv[])
 {
     std::string flag = argc >= 3 ? argv[2] : "";
-    if (argc < 3 || (flag != "-t" && flag != "-p" && flag != "-c"))
-    {
-        std::cerr << "Usage: niklang <file.nl> (-t | -p | -c)\n";
-        return 1;
-    }
+    bool known = flag == "-t" || flag == "-p" || flag == "-c" || flag == "--emit-ir" || flag == "-r" ||
+                 (flag == "-o" && argc >= 4);
+    if (!known)
+        return usage();
 
     std::string path = argv[1];
     std::ifstream file(path, std::ios::binary);
@@ -56,5 +70,28 @@ int main(int argc, char *argv[])
     }
 
     std::vector<Diagnostic> semaErrors = analyze(result.program);
-    return semaErrors.empty() ? 0 : report(path, semaErrors);
+    if (!semaErrors.empty())
+        return report(path, semaErrors);
+    if (flag == "-c")
+        return 0;
+
+    std::string ir = generate(result.program);
+    if (flag == "--emit-ir")
+    {
+        std::cout << ir;
+        return 0;
+    }
+
+    std::filesystem::path exe = flag == "-o" ? std::filesystem::path(argv[3])
+                                             : std::filesystem::temp_directory_path() /
+                                                   ("niklang_" + std::filesystem::path(path).stem().string() + ".exe");
+    if (!buildExecutable(ir, exe))
+        return 1;
+    if (flag == "-o")
+        return 0;
+
+    int exitCode = runExecutable(exe);
+    std::error_code ignored;
+    std::filesystem::remove(exe, ignored);
+    return exitCode;
 }
