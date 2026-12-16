@@ -1,0 +1,13 @@
+ok 0
+io: io 5: disk code 5
+app: app: bad token
+string: plain text
+string: index 9 out of range for length 1
+ok 5
+inner finally
+outer caught inner
+cleanup
+rethrown io 1: x
+got 2
+null: null reference
+runtime error: uncaught ParseError

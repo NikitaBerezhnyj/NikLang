@@ -25,7 +25,7 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, v0.2.0 (strings, 
 - [ ] Maps (need types with parameters first); memory is never freed yet (reference counting later)
 - [x] Type inference for locals: `var x = 5;` (needs a value; `var p = null;` is an error)
 - [x] Errors: `throw` a string, `try` / `catch (string e)` / `finally`; runtime errors are catchable
-- [ ] Error values richer than a string: an `Error` class with fields, `throw` any object, several `catch` clauses by type
+- [x] Error values richer than a string: `throw` any object, several `catch` clauses by type
 - [x] Classes with fields, methods and `null`
 - [ ] Enums, `match`
 - [x] Object-oriented programming: `extends`, `override`, `super`, `interface`, `private` / `public`, constructors

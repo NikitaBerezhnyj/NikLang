@@ -1,0 +1,9 @@
+test/sema/errors_catch.nl:4:18: error: 'throw' needs a 'string' or an object but got 'null'
+test/sema/errors_catch.nl:5:18: error: 'throw' needs a 'string' or an object but got 'int'
+test/sema/errors_catch.nl:6:18: error: class 'A' has no constructor, create it as A { ... }
+test/sema/errors_catch.nl:7:1: error: this 'catch' is never reached, an earlier one already handles 'B'
+test/sema/errors_catch.nl:8:1: error: this 'catch' is never reached, an earlier one already handles 'A'
+test/sema/errors_catch.nl:9:1: error: this 'catch' is never reached, an earlier one already handles 'string'
+test/sema/errors_catch.nl:11:1: error: 'catch' can receive a 'string' or an object but declares 'int'
+test/sema/errors_catch.nl:12:1: error: unknown type 'Missing'
+test/sema/errors_catch.nl:14:76: error: cannot print a value of type 'B'

@@ -45,7 +45,7 @@ match_stmt    : "match" "(" expression ")" "{" { ( expression { "," expression }
 for_stmt      : "for" "(" [ var_decl | expression ] ";" [ expression ] ";" [ expression ] ")" block
               | "for" "(" ( type | "var" ) IDENT "in" expression ")" block
 return_stmt   : "return" [ expression ] ";"
-try_stmt      : "try" block [ "catch" "(" "string" IDENT ")" block ] [ "finally" block ]
+try_stmt      : "try" block { "catch" "(" type IDENT ")" block } [ "finally" block ]
 
 expression    : assignment
 assignment    : logic_or [ ( "=" | "+=" | "-=" | "*=" | "/=" ) assignment ]
@@ -80,7 +80,10 @@ Notes
   - A call target must be an identifier (checked after parsing).
 
 Errors
-  - throw takes a string. try needs a catch, a finally or both; catch receives the message as a string.
+  - throw takes a string or an object of any class. try needs a catch, a finally or both. Each catch names the type it
+    handles (string, or a class which also handles its subclasses); the first clause that fits takes the error, and an
+    error that fits none keeps travelling outwards. A clause that an earlier one already covers is an error. Runtime
+    errors are always strings. An uncaught object ends the program with "runtime error: uncaught <class>".
   - Runtime errors (index out of range, division by zero, toInt("abc"), substring out of range, pop from an empty
     list, ...) are thrown the same way and can be caught. An error nobody catches ends the program with
     "runtime error: message" and exit code 1.
