@@ -91,65 +91,9 @@ jobs:
           name: ${{ matrix.name }}
           path: ${{ steps.package.outputs.file }}
 
-  # The macOS binary is cross-compiled on Linux and cannot be run there. The release waits for this job but does not
-  # require it to succeed, so a broken macOS build only leaves the macOS archive out.
-  build-macos:
-    name: Build (macos-arm64)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref }}
-
-      - name: Read version
-        id: version
-        run: echo "value=$(head -n 1 VERSION | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
-
-      - name: Install tools
-        run: |
-          sudo apt-get update && sudo apt-get install -y ninja-build
-          curl -fsSL https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz | tar -xJ -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/zig-x86_64-linux-0.15.2" >> "$GITHUB_PATH"
-
-      - name: Build
-        env:
-          CC: zig cc -target aarch64-macos
-          CXX: zig c++ -target aarch64-macos
-        run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=Darwin -DCMAKE_SYSTEM_PROCESSOR=arm64
-          cmake --build build
-
-      - name: Package
-        id: package
-        run: |
-          name="niklang-v${{ steps.version.outputs.value }}-macos-arm64"
-          mkdir "$name"
-          cp build/niklang LICENSE README.md "$name/"
-          tar -czf "$name.tar.gz" "$name"
-          echo "file=$name.tar.gz" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos-arm64
-          path: ${{ steps.package.outputs.file }}
-
-  # Runs the tests on a real Mac. Slow runners and failures here are reported but never block a release.
-  test-macos:
-    name: Test (macos)
-    runs-on: macos-latest
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref }}
-      - run: brew install ninja
-      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-      - run: cmake --build build
-      - run: ctest --test-dir build --output-on-failure
-
   release:
     name: Release
-    needs: [build, build-macos]
+    needs: build
     if: >-
       always() && needs.build.result == 'success' &&
       (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
