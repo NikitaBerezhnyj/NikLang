@@ -678,6 +678,8 @@ class Generator
 
     void stmt(const FuncDecl &n) { genFunction(n, n.name, nullptr); }
 
+    void stmt(const ImportDecl &) {}
+
     void stmt(const ClassDecl &n)
     {
         Type self = Type::classType(n.name);

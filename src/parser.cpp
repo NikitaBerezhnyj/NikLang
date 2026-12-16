@@ -101,9 +101,7 @@ class Parser
             size_t start = pos_;
             try
             {
-                program.items.push_back(check(TokenKind::KwFunc)    ? parseFunc()
-                                        : check(TokenKind::KwClass) ? parseClass()
-                                                                    : parseStatement());
+                program.items.push_back(parseItem());
             }
             catch (Abort &)
             {
@@ -172,6 +170,9 @@ class Parser
             case TokenKind::KwThrow:
             case TokenKind::KwConst:
             case TokenKind::KwClass:
+            case TokenKind::KwImport:
+            case TokenKind::KwExport:
+            case TokenKind::KwExtern:
             case TokenKind::RBrace:
                 return;
             default:
@@ -269,6 +270,74 @@ class Parser
         return makeStmt(keyword, parseFuncRest());
     }
 
+    StmtPtr parseImport()
+    {
+        const Token &keyword = advance();
+        ImportDecl node;
+        expect(TokenKind::LBrace, "'{'");
+        do
+        {
+            node.names.push_back(expect(TokenKind::Identifier, "a name to import").text);
+        } while (match(TokenKind::Comma));
+        expect(TokenKind::RBrace, "'}'");
+        if (!check(TokenKind::Identifier) || peek().text != "from")
+            fail(peek(), "expected 'from' but found " + describe(peek()));
+        advance();
+        node.from = expect(TokenKind::StringLiteral, "a file or library path").text;
+        expect(TokenKind::Semicolon, "';'");
+        return makeStmt(keyword, std::move(node));
+    }
+
+    StmtPtr parseExtern()
+    {
+        const Token &keyword = advance();
+        expect(TokenKind::KwFunc, "'func'");
+        return makeStmt(keyword, parseFuncRest(true));
+    }
+
+    StmtPtr parseExport()
+    {
+        advance();
+        StmtPtr item;
+        if (check(TokenKind::KwFunc))
+            item = parseFunc();
+        else if (check(TokenKind::KwClass))
+            item = parseClass();
+        else if (check(TokenKind::KwExtern))
+            item = parseExtern();
+        else if (check(TokenKind::KwConst))
+            item = parseStatement();
+        else
+            fail(peek(), "expected 'func', 'class', 'const' or 'extern' after 'export' but found " + describe(peek()));
+        std::visit(
+            [](auto &node)
+            {
+                if constexpr (requires { node.exported; })
+                    node.exported = true;
+            },
+            item->node);
+        return item;
+    }
+
+    StmtPtr parseItem()
+    {
+        switch (peek().kind)
+        {
+        case TokenKind::KwFunc:
+            return parseFunc();
+        case TokenKind::KwClass:
+            return parseClass();
+        case TokenKind::KwImport:
+            return parseImport();
+        case TokenKind::KwExtern:
+            return parseExtern();
+        case TokenKind::KwExport:
+            return parseExport();
+        default:
+            return parseStatement();
+        }
+    }
+
     StmtPtr parseClass()
     {
         const Token &keyword = advance();
@@ -290,9 +359,10 @@ class Parser
         return makeStmt(keyword, std::move(node));
     }
 
-    FuncDecl parseFuncRest()
+    FuncDecl parseFuncRest(bool isExtern = false)
     {
         FuncDecl func;
+        func.isExtern = isExtern;
         func.name = expect(TokenKind::Identifier, "a function name").text;
         func.ret = Type::Void;
         expect(TokenKind::LParen, "'('");
@@ -307,7 +377,10 @@ class Parser
         expect(TokenKind::RParen, "')'");
         if (match(TokenKind::Arrow))
             func.ret = match(TokenKind::TypeVoid) ? Type::Void : parseType();
-        func.body = parseBlock();
+        if (isExtern)
+            expect(TokenKind::Semicolon, "';'");
+        else
+            func.body = parseBlock();
         return func;
     }
 
@@ -385,6 +458,10 @@ class Parser
             fail(token, "functions can only be declared at the top level");
         case TokenKind::KwClass:
             fail(token, "classes can only be declared at the top level");
+        case TokenKind::KwImport:
+        case TokenKind::KwExport:
+        case TokenKind::KwExtern:
+            fail(token, "'" + token.text + "' can only be used at the top level");
         default:
         {
             ExprPtr expr = parseExpression();

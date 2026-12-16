@@ -411,6 +411,8 @@ class Analyzer
 
     void check(Block &n, const Stmt &) { checkBlock(n); }
 
+    void check(ImportDecl &, const Stmt &) {}
+
     void check(ClassDecl &n, const Stmt &s)
     {
         Type self = Type::classType(n.name);

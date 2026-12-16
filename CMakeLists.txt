@@ -84,3 +84,5 @@ add_golden_test(ast_class_errors test/parser/class_errors.nl -p test/golden/clas
 add_golden_test(check_class test/sema/errors_class.nl -c test/golden/sema_class.check)
 add_golden_test(run_classes test/run/classes.nl -r test/run/classes.expected)
 add_golden_test(run_print_throws test/run/print_throws.nl -r test/run/print_throws.expected)
+add_golden_test(ast_modules test/parser/modules.nl -p test/golden/modules.ast)
+add_golden_test(ast_module_errors test/parser/module_errors.nl -p test/golden/module_errors.ast)

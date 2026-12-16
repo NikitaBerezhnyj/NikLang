@@ -66,6 +66,7 @@ struct BoolLit
 struct Ident
 {
     std::string name;
+    std::string symbol; // set by sema for an imported constant: the program-wide name of its global
 };
 struct Unary
 {
@@ -129,6 +130,7 @@ struct Call
     std::string callee;
     std::vector<ExprPtr> args;
     bool method = false;
+    std::string symbol; // set by sema for a user function: its program-wide name
 };
 
 struct Expr
@@ -154,6 +156,7 @@ struct VarDecl
     std::string name;
     ExprPtr init; // null means the zero value of the type
     bool isConst = false;
+    bool exported = false;
 };
 struct ExprStmt
 {
@@ -218,6 +221,8 @@ struct FuncDecl
     std::vector<Param> params;
     Type ret;
     Block body;
+    bool exported = false;
+    bool isExtern = false; // a C function declared without a body
 };
 
 struct ClassDecl
@@ -225,11 +230,19 @@ struct ClassDecl
     std::string name;
     std::vector<Param> fields;
     std::vector<FuncDecl> methods;
+    bool exported = false;
+};
+struct ImportDecl
+{
+    std::vector<std::string> names;
+    std::string from;
+    int module = -1; // index in Project::modules, set by the loader
 };
 
 struct Stmt
 {
-    std::variant<VarDecl, ExprStmt, If, While, For, Return, Break, Continue, Throw, Try, Block, FuncDecl, ClassDecl>
+    std::variant<VarDecl, ExprStmt, If, While, For, Return, Break, Continue, Throw, Try, Block, FuncDecl, ClassDecl,
+                 ImportDecl>
         node;
     int line;
     int col;
@@ -238,6 +251,21 @@ struct Stmt
 struct Program
 {
     std::vector<StmtPtr> items;
+};
+
+// One source file. Names declared in it are prefixed with `prefix` program-wide ("" for the main file).
+struct Module
+{
+    std::string path;
+    std::string prefix;
+    Program program;
+    bool isMain = false;
+};
+
+// Every file of a build, each module after the modules it imports and the main file last.
+struct Project
+{
+    std::vector<Module> modules;
 };
 
 void dump(const Program &program, std::ostream &out);

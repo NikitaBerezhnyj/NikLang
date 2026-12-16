@@ -61,7 +61,7 @@ std::string typeName(const Type &type)
     case TypeKind::Null:
         return "null";
     case TypeKind::Class:
-        return type.name;
+        return type.name.substr(type.name.rfind('.') + 1);
     case TypeKind::Array:
     case TypeKind::List:
     {
@@ -207,7 +207,7 @@ class Printer
 
     void print(const VarDecl &n, int d)
     {
-        line(d) << (n.isConst ? "const " : "var ") << typeName(n.type) << ' ' << n.name
+        line(d) << (n.exported ? "export " : "") << (n.isConst ? "const " : "var ") << typeName(n.type) << ' ' << n.name
                 << (n.init ? " = " + str(*n.init) : "") << '\n';
     }
     void print(const ExprStmt &n, int d) { line(d) << "expr " << str(*n.expr) << '\n'; }
@@ -259,9 +259,16 @@ class Printer
         line(d) << "block\n";
         block(n, d + 1);
     }
+    void print(const ImportDecl &n, int d)
+    {
+        line(d) << "import {";
+        for (size_t i = 0; i < n.names.size(); ++i)
+            out_ << (i ? ", " : "") << n.names[i];
+        out_ << "} from \"" << n.from << "\"\n";
+    }
     void print(const ClassDecl &n, int d)
     {
-        line(d) << "class " << n.name << '\n';
+        line(d) << (n.exported ? "export " : "") << "class " << n.name << '\n';
         for (const Param &field : n.fields)
             line(d + 1) << "field " << typeName(field.type) << ' ' << field.name << '\n';
         for (const FuncDecl &method : n.methods)
@@ -269,7 +276,7 @@ class Printer
     }
     void print(const FuncDecl &n, int d)
     {
-        line(d) << "func " << n.name << '(';
+        line(d) << (n.exported ? "export " : "") << (n.isExtern ? "extern " : "") << "func " << n.name << '(';
         for (size_t i = 0; i < n.params.size(); ++i)
             out_ << (i ? ", " : "") << typeName(n.params[i].type) << ' ' << n.params[i].name;
         out_ << ") -> " << typeName(n.ret) << '\n';
