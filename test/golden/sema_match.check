@@ -1,0 +1,10 @@
+test/sema/errors_match.nl:4:8: error: this match does not cover Blue, add the missing names or an 'else' arm
+test/sema/errors_match.nl:9:16: error: this pattern is already handled by an earlier arm
+test/sema/errors_match.nl:10:5: error: this pattern is 'Other' but the value matched is 'Color'
+test/sema/errors_match.nl:11:5: error: this pattern is 'int' but the value matched is 'Color'
+test/sema/errors_match.nl:14:8: error: cannot match on a value of type 'float'
+test/sema/errors_match.nl:15:8: error: cannot match on a value of type 'int[]'
+test/sema/errors_match.nl:18:5: error: this pattern is already handled by an earlier arm
+test/sema/errors_match.nl:19:5: error: this pattern is 'string' but the value matched is 'int'
+test/sema/errors_match.nl:22:1: error: function 'f' might not return a value
+test/sema/errors_match.nl:34:8: error: undeclared variable 'undefinedName'

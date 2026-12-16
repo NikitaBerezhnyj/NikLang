@@ -54,7 +54,7 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, v0.2.0 (strings, 
   classes, modules (`import` / `export`), `extern func` and `std/math`.
 - **v0.4.0, object-oriented programming (done).** `var`, inheritance (`extends`, `override`, `super`), interfaces,
   `private` / `public`, constructors. `var` goes first because it is small and independent.
-- **v0.5.0, types.** Enums (done) and `match`, maps (this needs types with parameters), `for (T x in xs)` (done, it is rewritten into a plain `for` by the parser), and error values
+- **v0.5.0, types.** Enums and `match` (done), maps (this needs types with parameters), `for (T x in xs)` (done, it is rewritten into a plain `for` by the parser), and error values
   richer than a string: `catch` by type is only useful once classes can inherit, so it comes after v0.4.0.
   Maps may move to v0.6.0 if parameterized types turn out to be a release of their own.
 - After that: memory management (reference counting), Unicode-aware strings, file I/O, lambdas.
