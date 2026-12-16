@@ -2,12 +2,13 @@ NikLang grammar (EBNF).  ""  terminal,  []  optional,  {}  zero or more,  |  alt
 
 program       : { item } EOF
 
-item          : import | export | function_decl | class_decl | extern_decl | statement
+item          : import | export | function_decl | class_decl | interface_decl | enum_decl | extern_decl | statement
 import        : "import" "{" IDENT { "," IDENT } "}" "from" STRING ";"
-export        : "export" ( function_decl | class_decl | interface_decl | const_decl | extern_decl )
+export        : "export" ( function_decl | class_decl | interface_decl | enum_decl | const_decl | extern_decl )
 extern_decl   : "extern" "func" IDENT "(" [ params ] ")" "->" ( type | "void" ) ";"
 class_decl    : "class" IDENT [ "extends" IDENT ] [ "implements" IDENT { "," IDENT } ]
                 "{" { [ access ] ( field | [ "override" ] function_decl | constructor ) } "}"
+enum_decl     : "enum" IDENT "{" IDENT { "," IDENT } [ "," ] "}"
 interface_decl: "interface" IDENT "{" { "func" IDENT "(" [ params ] ")" [ "->" type ] ";" } "}"
 constructor   : "constructor" "(" [ params ] ")" block
 access        : "public" | "protected" | "private"
@@ -88,6 +89,8 @@ Constants, classes and modules
   - const needs a type and a value and cannot be assigned again. It is shallow: const int[] xs still lets xs.push(1).
   - A class holds fields and methods; this is explicit. Point { x: 1 } builds an object, omitted fields are zero values.
     Classes are references, like arrays; class variables and fields start as null.
+  - An enum is a list of names; Color.Red is a value of type Color. Values can be compared with == and != and printed
+    by name, nothing else (no numbers, no <, no arrays printed). An enum variable starts as its first name.
   - Members are private by default: only the class's own methods may use them, and that includes class literals.
     public opens a member to everyone. protected is accepted already but equals private until extends exists.
   - A class with a constructor is created with new Point(1, 2) and never with a literal; a class without one is created

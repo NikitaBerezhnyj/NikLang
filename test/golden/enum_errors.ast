@@ -1,0 +1,9 @@
+test/parser/enum_errors.nl:1:6: error: expected an enum name but found '{'
+test/parser/enum_errors.nl:1:10: error: expected an expression but found '}'
+test/parser/enum_errors.nl:2:10: error: expected a name but found '1'
+test/parser/enum_errors.nl:2:12: error: expected an expression but found '}'
+test/parser/enum_errors.nl:3:12: error: expected '}' but found 'B'
+test/parser/enum_errors.nl:3:14: error: expected an expression but found '}'
+test/parser/enum_errors.nl:4:12: error: enums can only be declared at the top level
+test/parser/enum_errors.nl:4:19: error: expected ';' but found '{'
+test/parser/enum_errors.nl:4:25: error: expected an expression but found '}'

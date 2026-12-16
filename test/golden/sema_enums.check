@@ -1,0 +1,14 @@
+test/sema/errors_enums.nl:1:1: error: 'Red' is listed twice in the enum 'Color'
+test/sema/errors_enums.nl:2:1: error: the enum 'Empty' has no values
+test/sema/errors_enums.nl:3:1: error: 'Color' is already declared
+test/sema/errors_enums.nl:4:1: error: 'Color' is already declared
+test/sema/errors_enums.nl:6:11: error: enum 'Color' has no value 'Purple'
+test/sema/errors_enums.nl:7:11: error: cannot assign 'Color' to 's' of type 'Shape'
+test/sema/errors_enums.nl:8:9: error: cannot assign 'Shape' to 'n' of type 'int'
+test/sema/errors_enums.nl:9:1: error: cannot assign to an enum value
+test/sema/errors_enums.nl:10:20: error: operator '<' cannot be applied to 'Shape' and 'Shape'
+test/sema/errors_enums.nl:11:20: error: operator '==' cannot be applied to 'Shape' and 'Color'
+test/sema/errors_enums.nl:12:20: error: operator '+' cannot be applied to 'Shape' and 'int'
+test/sema/errors_enums.nl:13:11: error: cannot assign 'int' to 't' of type 'Shape'
+test/sema/errors_enums.nl:15:7: error: cannot print a value of type 'Shape[]'
+test/sema/errors_enums.nl:17:7: error: undeclared variable 'Shape'

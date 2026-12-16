@@ -120,3 +120,7 @@ add_golden_test(run_modules_inherit test/modules/inherit/main.nl -r test/modules
 add_golden_test(run_foreach test/run/foreach.nl -r test/run/foreach.expected)
 add_golden_test(check_foreach test/sema/errors_foreach.nl -c test/golden/sema_foreach.check)
 add_golden_test(ast_foreach_errors test/parser/foreach_errors.nl -p test/golden/foreach_errors.ast)
+add_golden_test(run_enums test/run/enums.nl -r test/run/enums.expected)
+add_golden_test(check_enums test/sema/errors_enums.nl -c test/golden/sema_enums.check)
+add_golden_test(ast_enum_errors test/parser/enum_errors.nl -p test/golden/enum_errors.ast)
+add_golden_test(run_modules_enums test/modules/enums/main.nl -r test/modules/enums/main.expected)
