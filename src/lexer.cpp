@@ -24,12 +24,12 @@ const std::unordered_map<std::string_view, TokenKind> keywords = {
     {"while", TokenKind::KwWhile},     {"for", TokenKind::KwFor},
     {"break", TokenKind::KwBreak},     {"continue", TokenKind::KwContinue},
     {"return", TokenKind::KwReturn},   {"try", TokenKind::KwTry},
-    {"catch", TokenKind::KwCatch},     {"finally", TokenKind::KwFinally},
-    {"throw", TokenKind::KwThrow},     {"true", TokenKind::KwTrue},
-    {"false", TokenKind::KwFalse},     {"int", TokenKind::TypeInt},
-    {"float", TokenKind::TypeFloat},   {"bool", TokenKind::TypeBool},
-    {"string", TokenKind::TypeString}, {"char", TokenKind::TypeChar},
-    {"void", TokenKind::TypeVoid},
+    {"const", TokenKind::KwConst},     {"catch", TokenKind::KwCatch},
+    {"finally", TokenKind::KwFinally}, {"throw", TokenKind::KwThrow},
+    {"true", TokenKind::KwTrue},       {"false", TokenKind::KwFalse},
+    {"int", TokenKind::TypeInt},       {"float", TokenKind::TypeFloat},
+    {"bool", TokenKind::TypeBool},     {"string", TokenKind::TypeString},
+    {"char", TokenKind::TypeChar},     {"void", TokenKind::TypeVoid},
 };
 
 // Two-character operators come first so that longest match wins.

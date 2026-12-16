@@ -167,6 +167,7 @@ class Parser
             case TokenKind::KwContinue:
             case TokenKind::KwTry:
             case TokenKind::KwThrow:
+            case TokenKind::KwConst:
             case TokenKind::RBrace:
                 return;
             default:
@@ -281,6 +282,17 @@ class Parser
     StmtPtr parseStatement()
     {
         const Token &token = peek();
+        if (token.kind == TokenKind::KwConst)
+        {
+            advance();
+            StmtPtr decl = parseVarDecl();
+            auto &var = std::get<VarDecl>(decl->node);
+            var.isConst = true;
+            if (!var.init)
+                fail(peek(), "a constant needs a value");
+            expect(TokenKind::Semicolon, "';'");
+            return decl;
+        }
         if (isTypeToken(token.kind))
         {
             StmtPtr decl = parseVarDecl();

@@ -8,6 +8,12 @@
 namespace
 {
 
+struct Symbol
+{
+    Type type;
+    bool isConst = false;
+};
+
 struct FuncSig
 {
     std::vector<Type> params;
@@ -99,7 +105,7 @@ class Analyzer
   private:
     Program &program_;
     std::vector<Diagnostic> errors_;
-    std::vector<std::unordered_map<std::string, Type>> scopes_;
+    std::vector<std::unordered_map<std::string, Symbol>> scopes_;
     std::optional<Type> expected_; // type the enclosing context wants for the expression being checked
     std::unordered_map<std::string, FuncSig> funcs_ = {
         {"print", {{}, Type::Void, true}},
@@ -129,19 +135,30 @@ class Analyzer
         {
             auto it = scope->find(name);
             if (it != scope->end())
-                return &it->second;
+                return &it->second.type;
         }
         return nullptr;
     }
 
-    void declareVar(const std::string &name, Type type, const Stmt &at)
+    bool isConstant(const std::string &name) const
+    {
+        for (auto scope = scopes_.rbegin(); scope != scopes_.rend(); ++scope)
+        {
+            auto it = scope->find(name);
+            if (it != scope->end())
+                return it->second.isConst;
+        }
+        return false;
+    }
+
+    void declareVar(const std::string &name, Type type, const Stmt &at, bool isConst = false)
     {
         if (find(name))
             error(at, "'" + name + "' is already declared");
         else if (funcs_.count(name))
             error(at, "'" + name + "' is already the name of a function");
         else
-            scopes_.back()[name] = type;
+            scopes_.back()[name] = {type, isConst};
     }
 
     const Type *variable(const std::string &name, const Expr &at)
@@ -194,7 +211,7 @@ class Analyzer
             if (init != Type::Error && !assignable(n.type, init))
                 error(*n.init, "cannot assign " + quote(init) + " to '" + n.name + "' of type " + quote(n.type));
         }
-        declareVar(n.name, n.type, s);
+        declareVar(n.name, n.type, s, n.isConst);
     }
 
     void check(ExprStmt &n, const Stmt &) { checkExpr(*n.expr); }
@@ -427,6 +444,11 @@ class Analyzer
     // String elements are read-only: string literals live in constant memory.
     bool writable(const Expr &target)
     {
+        if (auto *id = std::get_if<Ident>(&target.node); id && isConstant(id->name))
+        {
+            error(target, "cannot assign to the constant '" + id->name + "'");
+            return false;
+        }
         auto *index = std::get_if<Index>(&target.node);
         if (index && index->base->type == Type::String)
         {

@@ -129,6 +129,7 @@ struct VarDecl
     Type type;
     std::string name;
     ExprPtr init; // null means the zero value of the type
+    bool isConst = false;
 };
 struct ExprStmt
 {
