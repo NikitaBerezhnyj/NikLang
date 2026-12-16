@@ -16,23 +16,45 @@ __attribute__((constructor)) static void use_utf8_console(void)
 }
 #endif
 
-static void panic(const char *format, ...)
+// The pending NikLang error, or NULL. Compiled code checks it after every call that can fail.
+char *nl_error;
+
+static void nl_uncaught_exit(const char *message)
 {
-    va_list args;
-    va_start(args, format);
     fflush(stdout);
-    fputs("runtime error: ", stderr);
-    vfprintf(stderr, format, args);
-    fputc('\n', stderr);
+    fprintf(stderr, "runtime error: %s\n", message);
     exit(1);
 }
+
+void nl_uncaught(void)
+{
+    nl_uncaught_exit(nl_error);
+}
+
+// Records a catchable error. The caller returns a harmless dummy value and the generated code branches away.
+static void raise(const char *format, ...)
+{
+    char buffer[256];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(buffer, sizeof buffer, format, args);
+    va_end(args);
+    size_t size = strlen(buffer) + 1;
+    nl_error = malloc(size);
+    if (!nl_error)
+        nl_uncaught_exit("out of memory");
+    memcpy(nl_error, buffer, size);
+}
+
+static char dummy_slot[16];
+static char dummy_text[] = "";
 
 // All heap values come from here and are never freed in this version.
 static void *nl_alloc(size_t size)
 {
     void *memory = malloc(size);
     if (!memory)
-        panic("out of memory");
+        nl_uncaught_exit("out of memory");
     return memory;
 }
 
@@ -42,11 +64,6 @@ static char *copy_string(const char *text)
     char *result = nl_alloc(size);
     memcpy(result, text, size);
     return result;
-}
-
-static void fail(const char *what, const char *text)
-{
-    panic("%s '%s'", what, text);
 }
 
 void nl_print_int(int64_t value)
@@ -94,7 +111,10 @@ int64_t nl_to_int(const char *text)
     errno = 0;
     long long value = strtoll(text, &end, 10);
     if (end == text || *end != '\0' || errno == ERANGE)
-        fail("invalid integer", text);
+    {
+        raise("invalid integer '%s'", text);
+        return 0;
+    }
     return value;
 }
 
@@ -104,7 +124,10 @@ double nl_to_float(const char *text)
     errno = 0;
     double value = strtod(text, &end);
     if (end == text || *end != '\0' || errno == ERANGE)
-        fail("invalid float", text);
+    {
+        raise("invalid float '%s'", text);
+        return 0;
+    }
     return value;
 }
 
@@ -158,8 +181,11 @@ char *nl_substring(const char *text, int64_t start, int64_t count)
 {
     int64_t length = (int64_t)strlen(text);
     if (start < 0 || count < 0 || start > length || count > length - start)
-        panic("substring out of range: start %lld, count %lld, length %lld", (long long)start, (long long)count,
+    {
+        raise("substring out of range: start %lld, count %lld, length %lld", (long long)start, (long long)count,
               (long long)length);
+        return dummy_text;
+    }
     char *result = nl_alloc((size_t)count + 1);
     memcpy(result, text + start, (size_t)count);
     result[count] = '\0';
@@ -175,7 +201,10 @@ int64_t nl_index_of(const char *text, const char *needle)
 char *nl_repeat(const char *text, int64_t times)
 {
     if (times < 0)
-        panic("repeat count must not be negative, got %lld", (long long)times);
+    {
+        raise("repeat count must not be negative, got %lld", (long long)times);
+        return dummy_text;
+    }
     size_t length = strlen(text);
     char *result = nl_alloc(length * (size_t)times + 1);
     for (int64_t i = 0; i < times; ++i)
@@ -209,7 +238,10 @@ NlList *nl_list_new(int64_t length, int64_t elem_size, int64_t kind)
 void *nl_elem(NlList *list, int64_t index)
 {
     if (index < 0 || index >= list->length)
-        panic("index %lld out of range for length %lld", (long long)index, (long long)list->length);
+    {
+        raise("index %lld out of range for length %lld", (long long)index, (long long)list->length);
+        return dummy_slot;
+    }
     return list->data + index * list->elem_size;
 }
 
@@ -234,7 +266,10 @@ void *nl_list_push(NlList *list)
 void *nl_list_pop(NlList *list)
 {
     if (list->length == 0)
-        panic("pop from an empty list");
+    {
+        raise("pop from an empty list");
+        return dummy_slot;
+    }
     return list->data + --list->length * list->elem_size;
 }
 
@@ -242,7 +277,10 @@ char nl_str_at(const char *text, int64_t index)
 {
     int64_t length = (int64_t)strlen(text);
     if (index < 0 || index >= length)
-        panic("index %lld out of range for string of length %lld", (long long)index, (long long)length);
+    {
+        raise("index %lld out of range for string of length %lld", (long long)index, (long long)length);
+        return 0;
+    }
     return text[index];
 }
 

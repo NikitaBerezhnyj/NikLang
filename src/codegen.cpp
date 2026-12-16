@@ -28,6 +28,8 @@ declare i64 @nl_str_len(ptr)
 declare ptr @nl_substring(ptr, i64, i64)
 declare i64 @nl_index_of(ptr, ptr)
 declare ptr @nl_repeat(ptr, i64)
+@nl_error = external global ptr
+declare void @nl_uncaught()
 declare ptr @nl_list_new(i64, i64, i64)
 declare ptr @nl_elem(ptr, i64)
 declare i64 @nl_list_len(ptr)
@@ -228,6 +230,7 @@ struct Fn
     int vars = 0;
     std::string current = "entry";
     bool terminated = false;
+    bool propagates = false; // some call may fail, so the function needs its `propagate` block
     Type ret = Type::Void;
 };
 
@@ -244,6 +247,8 @@ class Generator
         for (const StmtPtr &item : program_.items)
             genStmt(*item);
         terminate("ret i32 0");
+        if (mainFn.propagates)
+            mainFn.body += "propagate:\n  call void @nl_uncaught()\n  ret i32 1\n";
 
         std::ostringstream out;
         out << header << strings_ << "\n" << globals_ << "\n" << functions_;
@@ -303,6 +308,29 @@ class Generator
     {
         std::string result = temp();
         line(result + " = " + instruction);
+        return result;
+    }
+
+    // Where a failing call jumps: the function-level block that returns to the caller with the error still set.
+    std::string handler()
+    {
+        fn_->propagates = true;
+        return "propagate";
+    }
+
+    void checkError()
+    {
+        std::string failed = emit("icmp ne ptr " + emit("load ptr, ptr @nl_error") + ", null");
+        std::string ok = label("ok");
+        terminate("br i1 " + failed + ", label %" + handler() + ", label %" + ok);
+        startBlock(ok);
+    }
+
+    // A call into the runtime that can raise an error.
+    std::string emitChecked(const std::string &instruction)
+    {
+        std::string result = emit(instruction);
+        checkError();
         return result;
     }
 
@@ -534,6 +562,11 @@ class Generator
             genStmt(*s);
         if (!local.terminated)
             terminate(n.ret == Type::Void ? "ret void" : "unreachable");
+        if (local.propagates)
+            local.body +=
+                std::string("propagate:\n  ret ") +
+                (n.ret == Type::Void ? std::string("void") : std::string(llvmType(n.ret)) + " " + staticZero(n.ret)) +
+                "\n";
 
         scopes_.pop_back();
         functions_ += std::string("define ") + llvmType(n.ret) + " @nl." + n.name + "(" + params + ") {\nentry:\n" +
@@ -651,7 +684,7 @@ class Generator
     {
         if (!place.ptr.empty())
             return place.ptr;
-        return emit("call ptr @nl_elem(ptr " + place.list + ", i64 " + place.index + ")");
+        return emitChecked("call ptr @nl_elem(ptr " + place.list + ", i64 " + place.index + ")");
     }
 
     std::string val(const Assign &n, const Expr &)
@@ -686,8 +719,8 @@ class Generator
         std::string base = genExpr(*n.base);
         std::string index = genExpr(*n.index);
         if (n.base->type == Type::String)
-            return emit("call i8 @nl_str_at(ptr " + base + ", i64 " + index + ")");
-        std::string ptr = emit("call ptr @nl_elem(ptr " + base + ", i64 " + index + ")");
+            return emitChecked("call i8 @nl_str_at(ptr " + base + ", i64 " + index + ")");
+        std::string ptr = emitChecked("call ptr @nl_elem(ptr " + base + ", i64 " + index + ")");
         return emit(std::string("load ") + llvmType(e.type) + ", ptr " + ptr);
     }
 
@@ -714,7 +747,7 @@ class Generator
         if (n.callee == "input")
             return emit("call ptr @nl_input()");
         if (n.callee == "toInt")
-            return emit("call i64 @nl_to_int(ptr " + genExpr(*n.args[0]) + ")");
+            return emitChecked("call i64 @nl_to_int(ptr " + genExpr(*n.args[0]) + ")");
         if (n.callee == "len")
             return emit(std::string("call i64 ") + (n.args[0]->type == Type::String ? "@nl_str_len" : "@nl_list_len") +
                         "(ptr " + genExpr(*n.args[0]) + ")");
@@ -729,12 +762,13 @@ class Generator
         }
         if (n.callee == "pop")
             return emit(std::string("load ") + llvmType(e.type) + ", ptr " +
-                        emit("call ptr @nl_list_pop(ptr " + genExpr(*n.args[0]) + ")"));
+                        emitChecked("call ptr @nl_list_pop(ptr " + genExpr(*n.args[0]) + ")"));
         if (n.callee == "substring")
         {
             std::string s = genExpr(*n.args[0]);
             std::string from = genExpr(*n.args[1]);
-            return emit("call ptr @nl_substring(ptr " + s + ", i64 " + from + ", i64 " + genExpr(*n.args[2]) + ")");
+            return emitChecked("call ptr @nl_substring(ptr " + s + ", i64 " + from + ", i64 " + genExpr(*n.args[2]) +
+                               ")");
         }
         if (n.callee == "indexOf")
         {
@@ -744,10 +778,10 @@ class Generator
         if (n.callee == "repeat")
         {
             std::string s = genExpr(*n.args[0]);
-            return emit("call ptr @nl_repeat(ptr " + s + ", i64 " + genExpr(*n.args[1]) + ")");
+            return emitChecked("call ptr @nl_repeat(ptr " + s + ", i64 " + genExpr(*n.args[1]) + ")");
         }
         if (n.callee == "toFloat")
-            return emit("call double @nl_to_float(ptr " + genExpr(*n.args[0]) + ")");
+            return emitChecked("call double @nl_to_float(ptr " + genExpr(*n.args[0]) + ")");
         return genUserCall(n, e);
     }
 
@@ -769,9 +803,10 @@ class Generator
         if (e.type == Type::Void)
         {
             line(call);
+            checkError();
             return "";
         }
-        return emit(call);
+        return emitChecked(call);
     }
 
     std::string genPrint(const Call &n)
