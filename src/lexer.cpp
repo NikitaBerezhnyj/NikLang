@@ -1,0 +1,261 @@
+#include "lexer.hpp"
+
+#include <cctype>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+
+const char *kindName(TokenKind kind)
+{
+    static const char *const names[] = {
+#define X(name) #name,
+        TOKEN_KINDS(X)
+#undef X
+    };
+    return names[static_cast<int>(kind)];
+}
+
+namespace
+{
+
+const std::unordered_map<std::string_view, TokenKind> keywords = {
+    {"func", TokenKind::KwFunc},       {"if", TokenKind::KwIf},         {"elif", TokenKind::KwElif},
+    {"else", TokenKind::KwElse},       {"while", TokenKind::KwWhile},   {"for", TokenKind::KwFor},
+    {"return", TokenKind::KwReturn},   {"true", TokenKind::KwTrue},     {"false", TokenKind::KwFalse},
+    {"int", TokenKind::TypeInt},       {"float", TokenKind::TypeFloat}, {"bool", TokenKind::TypeBool},
+    {"string", TokenKind::TypeString}, {"char", TokenKind::TypeChar},   {"void", TokenKind::TypeVoid},
+};
+
+// Two-character operators come first so that longest match wins.
+const std::pair<std::string_view, TokenKind> operators[] = {
+    {"==", TokenKind::Eq},          {"!=", TokenKind::NotEq},       {"<=", TokenKind::Le},
+    {">=", TokenKind::Ge},          {"&&", TokenKind::AndAnd},      {"||", TokenKind::OrOr},
+    {"+=", TokenKind::PlusAssign},  {"-=", TokenKind::MinusAssign}, {"*=", TokenKind::StarAssign},
+    {"/=", TokenKind::SlashAssign}, {"++", TokenKind::PlusPlus},    {"--", TokenKind::MinusMinus},
+    {"->", TokenKind::Arrow},       {"(", TokenKind::LParen},       {")", TokenKind::RParen},
+    {"{", TokenKind::LBrace},       {"}", TokenKind::RBrace},       {"[", TokenKind::LBracket},
+    {"]", TokenKind::RBracket},     {",", TokenKind::Comma},        {";", TokenKind::Semicolon},
+    {".", TokenKind::Dot},          {":", TokenKind::Colon},        {"+", TokenKind::Plus},
+    {"-", TokenKind::Minus},        {"*", TokenKind::Star},         {"/", TokenKind::Slash},
+    {"%", TokenKind::Percent},      {"=", TokenKind::Assign},       {"<", TokenKind::Lt},
+    {">", TokenKind::Gt},           {"!", TokenKind::Bang},
+};
+
+class Lexer
+{
+  public:
+    explicit Lexer(const std::string &source) : src_(source) {}
+
+    std::vector<Token> run()
+    {
+        for (;;)
+        {
+            skipTrivia();
+            if (pos_ >= src_.size())
+                break;
+            scanToken();
+        }
+        emit(TokenKind::Eof, "", line_, col_);
+        return std::move(out_);
+    }
+
+  private:
+    const std::string &src_;
+    size_t pos_ = 0;
+    int line_ = 1;
+    int col_ = 1;
+    std::vector<Token> out_;
+
+    char peek(size_t offset = 0) const { return pos_ + offset < src_.size() ? src_[pos_ + offset] : '\0'; }
+
+    char advance()
+    {
+        char c = src_[pos_++];
+        if (c == '\n')
+        {
+            ++line_;
+            col_ = 1;
+        }
+        else
+        {
+            ++col_;
+        }
+        return c;
+    }
+
+    void emit(TokenKind kind, std::string text, int line, int col)
+    {
+        out_.push_back({kind, std::move(text), line, col});
+    }
+
+    static bool isIdentStart(char c) { return std::isalpha(static_cast<unsigned char>(c)) || c == '_'; }
+    static bool isDigit(char c) { return std::isdigit(static_cast<unsigned char>(c)); }
+
+    void skipTrivia()
+    {
+        for (;;)
+        {
+            char c = peek();
+            if (std::isspace(static_cast<unsigned char>(c)))
+            {
+                advance();
+            }
+            else if (c == '/' && peek(1) == '/')
+            {
+                while (pos_ < src_.size() && peek() != '\n')
+                    advance();
+            }
+            else if (c == '/' && peek(1) == '*')
+            {
+                int line = line_, col = col_;
+                advance();
+                advance();
+                while (pos_ < src_.size() && !(peek() == '*' && peek(1) == '/'))
+                    advance();
+                if (pos_ >= src_.size())
+                {
+                    emit(TokenKind::Error, "unterminated block comment", line, col);
+                    return;
+                }
+                advance();
+                advance();
+            }
+            else
+            {
+                return;
+            }
+        }
+    }
+
+    void scanToken()
+    {
+        char c = peek();
+        if (isIdentStart(c))
+        {
+            scanWord();
+        }
+        else if (isDigit(c))
+        {
+            scanNumber();
+        }
+        else if (c == '"')
+        {
+            scanQuoted('"', TokenKind::StringLiteral);
+        }
+        else if (c == '\'')
+        {
+            scanQuoted('\'', TokenKind::CharLiteral);
+        }
+        else
+        {
+            scanOperator();
+        }
+    }
+
+    void scanWord()
+    {
+        int line = line_, col = col_;
+        size_t start = pos_;
+        while (isIdentStart(peek()) || isDigit(peek()))
+            advance();
+        std::string_view word(src_.data() + start, pos_ - start);
+        auto it = keywords.find(word);
+        emit(it != keywords.end() ? it->second : TokenKind::Identifier, std::string(word), line, col);
+    }
+
+    void scanNumber()
+    {
+        int line = line_, col = col_;
+        size_t start = pos_;
+        while (isDigit(peek()))
+            advance();
+        bool isFloat = peek() == '.' && isDigit(peek(1));
+        if (isFloat)
+        {
+            advance();
+            while (isDigit(peek()))
+                advance();
+        }
+        emit(isFloat ? TokenKind::FloatLiteral : TokenKind::IntLiteral, src_.substr(start, pos_ - start), line, col);
+    }
+
+    void scanQuoted(char quote, TokenKind kind)
+    {
+        int line = line_, col = col_;
+        advance();
+        std::string value;
+        std::string error;
+        while (peek() != quote)
+        {
+            if (pos_ >= src_.size() || peek() == '\n')
+            {
+                emit(TokenKind::Error, "unterminated literal", line, col);
+                return;
+            }
+            char c = advance();
+            if (c != '\\')
+            {
+                value += c;
+                continue;
+            }
+            switch (char e = advance())
+            {
+            case 'n':
+                value += '\n';
+                break;
+            case 't':
+                value += '\t';
+                break;
+            case 'r':
+                value += '\r';
+                break;
+            case '0':
+                value += '\0';
+                break;
+            case '\\':
+            case '"':
+            case '\'':
+                value += e;
+                break;
+            default:
+                error = std::string("unknown escape '\\") + e + "'";
+            }
+        }
+        advance();
+        if (error.empty() && kind == TokenKind::CharLiteral && value.size() != 1)
+        {
+            error = "char literal must contain exactly one character";
+        }
+        if (error.empty())
+        {
+            emit(kind, std::move(value), line, col);
+        }
+        else
+        {
+            emit(TokenKind::Error, std::move(error), line, col);
+        }
+    }
+
+    void scanOperator()
+    {
+        int line = line_, col = col_;
+        for (const auto &[text, kind] : operators)
+        {
+            if (src_.compare(pos_, text.size(), text) == 0)
+            {
+                for (size_t i = 0; i < text.size(); ++i)
+                    advance();
+                emit(kind, std::string(text), line, col);
+                return;
+            }
+        }
+        emit(TokenKind::Error, std::string("unexpected character '") + advance() + "'", line, col);
+    }
+};
+
+} // namespace
+
+std::vector<Token> tokenize(const std::string &source)
+{
+    return Lexer(source).run();
+}
