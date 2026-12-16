@@ -1,40 +1,40 @@
 ---
-name: Bug Report
-about: Report a problem or unexpected behavior in CodeClock
-title: "[Bug] "
-labels: bug
+name: Bug report
+about: Create a report to help us improve
+title: ""
+labels: ""
 assignees: ""
 ---
 
-## Description
+**Describe the bug**
+A clear and concise description of what the bug is.
 
-A clear and concise description of the bug.
-
-## Steps to Reproduce
+**To Reproduce**
+Steps to reproduce the behavior:
 
 1. Go to '...'
-2. Click on '...'
-3. Scroll down to '...'
+2. Click on '....'
+3. Scroll down to '....'
 4. See error
 
-## Expected Behavior
+**Expected behavior**
+A clear and concise description of what you expected to happen.
 
-What you expected to happen.
+**Screenshots**
+If applicable, add screenshots to help explain your problem.
 
-## Actual Behavior
+**Desktop (please complete the following information):**
 
-What actually happened.
+- OS: [e.g. iOS]
+- Browser [e.g. chrome, safari]
+- Version [e.g. 22]
 
-## Screenshots / Logs
+**Smartphone (please complete the following information):**
 
-If applicable, add screenshots, logs, or error messages to help explain the problem.
+- Device: [e.g. iPhone6]
+- OS: [e.g. iOS8.1]
+- Browser [e.g. stock browser, safari]
+- Version [e.g. 22]
 
-## Environment
-
-- OS: [e.g. Windows 11, Ubuntu 22.04, macOS 14]
-- Browser / Runtime: [e.g. Chrome 117, Node.js 20]
-- Version of CodeClock: [e.g. 1.0.0]
-
-## Additional Context
-
-Add any other context or details about the problem here.
+**Additional context**
+Add any other context about the problem here.

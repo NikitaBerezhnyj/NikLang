@@ -1,23 +1,18 @@
-# Security Policy for CodeClock
+# Security Policy
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability in **CodeClock**, please report it responsibly.  
-To do so, open an issue in this repository with the label `security` or submit a confidential report via your platform's private issue system (if available).
+If you discover a security vulnerability in this project, please report it **privately** to the project maintainer:
 
-Please include:
+- Email: nikita.berezhnyj@gmail.com
+- Subject: Security Issue in [Project Name]
 
-- A clear description of the issue.
-- Steps to reproduce the problem.
-- Any relevant context, such as environment or versions used.
+Please **do not** create a public issue for security problems. This allows us to fix the issue before it is publicly known.
 
-## What We Do
+## Supported Versions
 
-- All valid security reports are taken seriously and addressed promptly.
-- We aim to fix vulnerabilities in a timely manner while keeping users safe.
-- Security fixes will be released as part of normal updates.
+At the moment, we support the latest version of the project. Security fixes will be applied as soon as they are discovered.
 
-## Responsible Disclosure
+## Acknowledgements
 
-By following responsible disclosure, you help protect users and maintain the integrity of **CodeClock**.  
-Please do not publicly disclose vulnerabilities before a fix is released.
+Thank you for helping us keep this project secure!

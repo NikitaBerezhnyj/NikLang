@@ -1,30 +1,19 @@
 ---
-name: Feature Request
-about: Suggest a new idea or improvement for CodeClock
-title: "[Feature] "
-labels: enhancement
+name: Feature request
+about: Suggest an idea for this project
+title: ""
+labels: ""
 assignees: ""
 ---
 
-## Feature Description
+**Is your feature request related to a problem? Please describe.**
+A clear and concise description of what the problem is. Ex. I'm always frustrated when [...]
 
-A clear and concise description of the feature you would like to see in CodeClock.
+**Describe the solution you'd like**
+A clear and concise description of what you want to happen.
 
-## Problem Statement
+**Describe alternatives you've considered**
+A clear and concise description of any alternative solutions or features you've considered.
 
-- What problem does this feature solve?
-- Why is this important for users or developers?
-
-## Proposed Solution
-
-- Describe how you would like the feature to work.
-- Include any technical details or examples if applicable.
-
-## Alternatives Considered
-
-- Have you considered other ways to solve the problem?
-- Why is this solution better?
-
-## Additional Context
-
-Add any other context, mockups, screenshots, or references that might help explain the request.
+**Additional context**
+Add any other context or screenshots about the feature request here.

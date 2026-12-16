@@ -1,38 +1,40 @@
-# Code of Conduct for CodeClock
+# Contributor Covenant Code of Conduct
 
 ## Our Pledge
 
-In the interest of fostering an open and welcoming environment, we as contributors and maintainers of **CodeClock** pledge to make participation in this project a harassment-free experience for everyone, regardless of age, body size, disability, ethnicity, gender identity and expression, level of experience, nationality, personal appearance, race, religion, or sexual identity and orientation.
+We as members, contributors, and maintainers pledge to make participation in this project a welcoming and harassment-free experience for everyone. We pledge to act with respect and consideration toward all people.
 
 ## Our Standards
 
-Examples of behavior that contributes to a positive environment for **CodeClock** include:
+Examples of behavior that contributes to a positive environment include:
 
 - Using welcoming and inclusive language.
 - Being respectful of differing viewpoints and experiences.
-- Gracefully accepting constructive criticism.
+- Gracefully accepting constructive feedback.
 - Focusing on what is best for the community.
-- Showing empathy towards other community members.
+- Showing empathy toward other community members.
 
 Examples of unacceptable behavior include:
 
-- The use of sexualized language or imagery, and unwelcome sexual attention or advances.
-- Trolling, insulting or derogatory comments.
-- Public or private harassment.
-- Publishing others' private information, such as a physical or electronic address, without explicit permission.
-- Other conduct which could reasonably be considered inappropriate in a professional setting.
+- Harassment, abuse, or discriminatory language in any form.
+- Personal attacks or insulting comments.
+- Public or private harassment of any contributor.
+- Disruptive behavior that negatively impacts the community.
 
 ## Enforcement
 
-Project maintainers are responsible for clarifying and enforcing the standards of acceptable behavior.  
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported by contacting the maintainers, who will review and take appropriate action.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported by contacting the project maintainer at nikita.berezhnyj@gmail.com. All complaints will be reviewed and investigated promptly and fairly.
 
-Maintainers who do not follow or enforce the Code of Conduct may face temporary or permanent removal from the project.
+Maintainers are expected to respond to any issues in a respectful and timely manner.
 
 ## Scope
 
-This Code of Conduct applies both within project spaces and in public spaces when an individual is representing the project or its community. Examples of representing **CodeClock** include using an official project email address, posting via an official social media account, or acting as an appointed representative at an online or offline event.
+This Code of Conduct applies both within project spaces and in public spaces when an individual is representing the project.
+
+## Enforcement and Reporting
+
+If you experience or witness any behavior that violates this Code of Conduct, please contact the project maintainer at nikita.berezhnyj@gmail.com. The maintainers will handle it appropriately and maintain confidentiality.
 
 ## Attribution
 
-This Code of Conduct is adapted from the [Contributor Covenant, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/), which is widely adopted in open source projects.
+This Code of Conduct is adapted from the [Contributor Covenant](https://www.contributor-covenant.org), version 2.1.

@@ -1,33 +1,29 @@
-# Pull Request for CodeClock
+# Pull Request
 
 ## Description
 
-Please provide a clear and concise description of what this pull request does.
+Please include a summary of the changes and the related issue.
 
-- What problem does it solve?
-- What feature does it add?
-- Any relevant background information?
+Fixes #(issue_number)
 
-## Changes Made
+## Type of Change
 
-- [ ] Feature implementation
 - [ ] Bug fix
+- [ ] New feature
 - [ ] Documentation update
 - [ ] Other (please describe):
 
-## Related Issues
+## How Has This Been Tested?
 
-Link any related issue numbers (e.g., `Closes #123`, `Fixes #456`).
+Please describe the tests you ran to verify your changes.
 
-## Checklist
+- Test A
+- Test B
 
-Please ensure the following before requesting a review:
+## Checklist:
 
-- [ ] Code follows the style guidelines of this project
+- [ ] My code follows the style guidelines of this project
 - [ ] I have performed a self-review of my code
-- [ ] Tests have been added or updated (if applicable)
-- [ ] Documentation has been updated (if applicable)
-
-## Additional Notes
-
-Add any other information that reviewers should know (edge cases, assumptions, dependencies, etc.).
+- [ ] I have commented my code where necessary
+- [ ] I have made corresponding changes to the documentation
+- [ ] My changes generate no new warnings
