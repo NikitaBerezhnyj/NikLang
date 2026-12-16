@@ -207,8 +207,9 @@ class Printer
 
     void print(const VarDecl &n, int d)
     {
-        line(d) << (n.exported ? "export " : "") << (n.isConst ? "const " : "var ") << typeName(n.type) << ' ' << n.name
-                << (n.init ? " = " + str(*n.init) : "") << '\n';
+        line(d) << (n.exported ? "export " : "") << (n.isConst ? "const " : "var ")
+                << (n.isAuto ? "auto" : typeName(n.type)) << ' ' << n.name << (n.init ? " = " + str(*n.init) : "")
+                << '\n';
     }
     void print(const ExprStmt &n, int d) { line(d) << "expr " << str(*n.expr) << '\n'; }
     void print(const If &n, int d)

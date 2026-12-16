@@ -247,7 +247,7 @@ class Parser
     // starts an expression unless another identifier follows its brackets.
     bool startsDeclaration() const
     {
-        if (isTypeToken(peek().kind))
+        if (isTypeToken(peek().kind) || check(TokenKind::KwVar))
             return true;
         if (!check(TokenKind::Identifier))
             return false;
@@ -474,10 +474,15 @@ class Parser
     StmtPtr parseVarDecl()
     {
         const Token &start = peek();
-        Type type = parseType();
+        bool isAuto = match(TokenKind::KwVar);
+        Type type = isAuto ? Type::Error : parseType();
         std::string name = expect(TokenKind::Identifier, "a variable name").text;
         ExprPtr init = match(TokenKind::Assign) ? parseExpression() : nullptr;
-        return makeStmt(start, VarDecl{type, std::move(name), std::move(init)});
+        if (isAuto && !init)
+            fail(peek(), "'var' needs a value to take its type from");
+        VarDecl node{type, std::move(name), std::move(init)};
+        node.isAuto = isAuto;
+        return makeStmt(start, std::move(node));
     }
 
     IfBranch parseBranch()

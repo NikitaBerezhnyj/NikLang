@@ -157,6 +157,7 @@ struct VarDecl
     ExprPtr init; // null means the zero value of the type
     bool isConst = false;
     bool exported = false;
+    bool isAuto = false; // `var x = ...`: sema fills in type from the initializer
 };
 struct ExprStmt
 {

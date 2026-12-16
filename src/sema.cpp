@@ -419,6 +419,15 @@ class Analyzer
 
     void check(VarDecl &n, const Stmt &s)
     {
+        if (n.isAuto)
+        {
+            Type init = valueOf(*n.init);
+            if (init == Type::Null)
+                error(*n.init, "'var' cannot tell the type from 'null'; write the type");
+            n.type = init == Type::Null ? Type::Error : init;
+            declareVar(n.name, n.type, s, n.isConst);
+            return;
+        }
         resolveType(n.type, s);
         if (n.init)
         {
