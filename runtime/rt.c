@@ -349,3 +349,12 @@ char *nl_list_to_str(const NlList *list)
     list_to_buffer(list, &buffer);
     return buffer.text;
 }
+
+// An object is a type tag followed by 8-byte field slots, all zero until the compiled code fills them.
+void *nl_object_new(int64_t size, int64_t tag)
+{
+    int64_t *object = nl_alloc((size_t)size);
+    memset(object, 0, (size_t)size);
+    object[0] = tag;
+    return object;
+}

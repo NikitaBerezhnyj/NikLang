@@ -3,22 +3,28 @@
 #include <ostream>
 #include <sstream>
 
-const Type Type::Int{TypeKind::Int, nullptr, 0};
-const Type Type::Float{TypeKind::Float, nullptr, 0};
-const Type Type::Bool{TypeKind::Bool, nullptr, 0};
-const Type Type::String{TypeKind::String, nullptr, 0};
-const Type Type::Char{TypeKind::Char, nullptr, 0};
-const Type Type::Void{TypeKind::Void, nullptr, 0};
-const Type Type::Error{TypeKind::Error, nullptr, 0};
+const Type Type::Int{TypeKind::Int, nullptr, 0, ""};
+const Type Type::Float{TypeKind::Float, nullptr, 0, ""};
+const Type Type::Bool{TypeKind::Bool, nullptr, 0, ""};
+const Type Type::String{TypeKind::String, nullptr, 0, ""};
+const Type Type::Char{TypeKind::Char, nullptr, 0, ""};
+const Type Type::Void{TypeKind::Void, nullptr, 0, ""};
+const Type Type::Error{TypeKind::Error, nullptr, 0, ""};
+const Type Type::Null{TypeKind::Null, nullptr, 0, ""};
 
 Type Type::array(Type elem, long long length)
 {
-    return {TypeKind::Array, std::make_shared<const Type>(std::move(elem)), length};
+    return {TypeKind::Array, std::make_shared<const Type>(std::move(elem)), length, ""};
 }
 
 Type Type::list(Type elem)
 {
-    return {TypeKind::List, std::make_shared<const Type>(std::move(elem)), 0};
+    return {TypeKind::List, std::make_shared<const Type>(std::move(elem)), 0, ""};
+}
+
+Type Type::classType(std::string name)
+{
+    return {TypeKind::Class, nullptr, 0, std::move(name)};
 }
 
 bool Type::operator==(const Type &other) const
@@ -29,6 +35,8 @@ bool Type::operator==(const Type &other) const
         return length == other.length && *elem == *other.elem;
     if (kind == TypeKind::List)
         return *elem == *other.elem;
+    if (kind == TypeKind::Class)
+        return name == other.name;
     return true;
 }
 
@@ -50,6 +58,10 @@ std::string typeName(const Type &type)
         return "void";
     case TypeKind::Error:
         return "<error>";
+    case TypeKind::Null:
+        return "null";
+    case TypeKind::Class:
+        return type.name;
     case TypeKind::Array:
     case TypeKind::List:
     {
@@ -116,6 +128,21 @@ std::string str(const ArrayLit &n)
     std::string s = "(list";
     for (const ExprPtr &elem : n.elems)
         s += " " + str(*elem);
+    return s + ")";
+}
+std::string str(const NullLit &)
+{
+    return "null";
+}
+std::string str(const Member &n)
+{
+    return "(. " + str(*n.base) + " " + n.name + ")";
+}
+std::string str(const ClassLit &n)
+{
+    std::string s = "(new " + n.name;
+    for (const FieldInit &field : n.fields)
+        s += " " + field.name + ": " + str(*field.value);
     return s + ")";
 }
 std::string str(const Index &n)
@@ -231,6 +258,14 @@ class Printer
     {
         line(d) << "block\n";
         block(n, d + 1);
+    }
+    void print(const ClassDecl &n, int d)
+    {
+        line(d) << "class " << n.name << '\n';
+        for (const Param &field : n.fields)
+            line(d + 1) << "field " << typeName(field.type) << ' ' << field.name << '\n';
+        for (const FuncDecl &method : n.methods)
+            print(method, d + 1);
     }
     void print(const FuncDecl &n, int d)
     {

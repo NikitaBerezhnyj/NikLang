@@ -14,6 +14,13 @@ struct Symbol
     bool isConst = false;
 };
 
+struct ClassInfo
+{
+    std::vector<Param> fields;
+    std::unordered_map<std::string, std::vector<Type>> methodParams;
+    std::unordered_map<std::string, Type> methodReturns;
+};
+
 struct FuncSig
 {
     std::vector<Type> params;
@@ -33,7 +40,21 @@ bool isScalar(const Type &t)
 
 bool assignable(Type to, Type from)
 {
-    return to == from || (to == Type::Float && from == Type::Int);
+    return to == from || (to == Type::Float && from == Type::Int) ||
+           (to.kind == TypeKind::Class && from.kind == TypeKind::Null);
+}
+
+// Objects and null have no text form; arrays of them do not either.
+bool printable(const Type &t)
+{
+    if (t.kind == TypeKind::Class || t.kind == TypeKind::Null)
+        return false;
+    return t.elem ? printable(*t.elem) : true;
+}
+
+bool isObjectish(const Type &t)
+{
+    return t.kind == TypeKind::Class || t.kind == TypeKind::Null;
 }
 
 Type arithmetic(Type l, Type r)
@@ -93,8 +114,15 @@ class Analyzer
     std::vector<Diagnostic> run()
     {
         for (const StmtPtr &item : program_.items)
-            if (auto *func = std::get_if<FuncDecl>(&item->node))
+            if (auto *cls = std::get_if<ClassDecl>(&item->node))
+                declareClass(*cls, *item);
+        for (const StmtPtr &item : program_.items)
+        {
+            if (auto *cls = std::get_if<ClassDecl>(&item->node))
+                declareMembers(*cls, *item);
+            else if (auto *func = std::get_if<FuncDecl>(&item->node))
                 declareFunction(*func, *item);
+        }
 
         scopes_.emplace_back();
         for (StmtPtr &item : program_.items)
@@ -107,6 +135,7 @@ class Analyzer
     std::vector<Diagnostic> errors_;
     std::vector<std::unordered_map<std::string, Symbol>> scopes_;
     std::optional<Type> expected_; // type the enclosing context wants for the expression being checked
+    std::unordered_map<std::string, ClassInfo> classes_;
     std::unordered_map<std::string, FuncSig> funcs_ = {
         {"print", {{}, Type::Void, true}},
         {"toString", {{}, Type::String, true}},
@@ -153,8 +182,12 @@ class Analyzer
 
     void declareVar(const std::string &name, Type type, const Stmt &at, bool isConst = false)
     {
-        if (find(name))
+        if (name == "this")
+            error(at, "'this' is reserved");
+        else if (find(name))
             error(at, "'" + name + "' is already declared");
+        else if (classes_.count(name))
+            error(at, "'" + name + "' is already the name of a class");
         else if (funcs_.count(name))
             error(at, "'" + name + "' is already the name of a function");
         else
@@ -170,16 +203,74 @@ class Analyzer
         return type;
     }
 
+    bool knownType(const Type &type, const Stmt &at)
+    {
+        if (type.elem)
+            return knownType(*type.elem, at);
+        if (type.kind != TypeKind::Class || classes_.count(type.name))
+            return true;
+        error(at, "unknown type '" + type.name + "'");
+        return false;
+    }
+
+    void declareClass(const ClassDecl &cls, const Stmt &at)
+    {
+        if (classes_.count(cls.name) || funcs_.count(cls.name))
+            error(at, "'" + cls.name + "' is already declared");
+        else
+            classes_[cls.name];
+    }
+
+    // Fields and method signatures are registered before any body is checked, so classes can refer to each other.
+    void declareMembers(const ClassDecl &cls, const Stmt &at)
+    {
+        ClassInfo &info = classes_[cls.name];
+        for (const Param &field : cls.fields)
+        {
+            bool clash = false;
+            for (const Param &seen : info.fields)
+                clash = clash || seen.name == field.name;
+            if (clash)
+                error(at, "field '" + field.name + "' is declared twice in '" + cls.name + "'");
+            else if (knownType(field.type, at))
+                info.fields.push_back(field);
+        }
+        for (const FuncDecl &method : cls.methods)
+        {
+            if (info.methodReturns.count(method.name))
+            {
+                error(at, "method '" + method.name + "' is declared twice in '" + cls.name + "'");
+                continue;
+            }
+            for (const Param &field : info.fields)
+                if (field.name == method.name)
+                    error(at, "'" + method.name + "' is both a field and a method of '" + cls.name + "'");
+            std::vector<Type> params;
+            bool ok = knownType(method.ret, at);
+            for (const Param &p : method.params)
+            {
+                ok = knownType(p.type, at) && ok;
+                params.push_back(p.type);
+            }
+            info.methodParams[method.name] = std::move(params);
+            info.methodReturns.insert({method.name, ok ? method.ret : Type::Error});
+        }
+    }
+
     void declareFunction(const FuncDecl &func, const Stmt &at)
     {
-        if (funcs_.count(func.name))
+        if (funcs_.count(func.name) || classes_.count(func.name))
         {
             error(at, "function '" + func.name + "' is already declared");
             return;
         }
-        FuncSig sig{{}, func.ret};
+        bool ok = knownType(func.ret, at);
+        FuncSig sig{{}, ok ? func.ret : Type::Error};
         for (const Param &p : func.params)
+        {
+            ok = knownType(p.type, at) && ok;
             sig.params.push_back(p.type);
+        }
         funcs_[func.name] = std::move(sig);
     }
 
@@ -205,6 +296,7 @@ class Analyzer
 
     void check(VarDecl &n, const Stmt &s)
     {
+        knownType(n.type, s);
         if (n.init)
         {
             Type init = valueOf(*n.init, &n.type);
@@ -319,10 +411,21 @@ class Analyzer
 
     void check(Block &n, const Stmt &) { checkBlock(n); }
 
-    void check(FuncDecl &n, const Stmt &s)
+    void check(ClassDecl &n, const Stmt &s)
+    {
+        Type self = Type::classType(n.name);
+        for (FuncDecl &method : n.methods)
+            checkFunction(method, s, &self);
+    }
+
+    void check(FuncDecl &n, const Stmt &s) { checkFunction(n, s, nullptr); }
+
+    void checkFunction(FuncDecl &n, const Stmt &s, const Type *self)
     {
         currentRet_ = n.ret;
         scopes_.emplace_back();
+        if (self)
+            scopes_.back()["this"] = {*self, true};
         for (const Param &p : n.params)
             declareVar(p.name, p.type, s);
         for (StmtPtr &stmt : n.body.stmts)
@@ -362,8 +465,62 @@ class Analyzer
     Type infer(Template &n, const Expr &)
     {
         for (ExprPtr &part : n.parts)
-            valueOf(*part);
+        {
+            Type type = valueOf(*part);
+            if (type != Type::Error && !printable(type))
+                error(*part, "cannot turn a value of type " + quote(type) + " into text");
+        }
         return Type::String;
+    }
+
+    Type infer(NullLit &, const Expr &) { return Type::Null; }
+
+    Type infer(Member &n, const Expr &e)
+    {
+        Type base = valueOf(*n.base);
+        if (base == Type::Error)
+            return Type::Error;
+        if (base.kind != TypeKind::Class)
+        {
+            error(e, "cannot read the field '" + n.name + "' of a value of type " + quote(base));
+            return Type::Error;
+        }
+        const ClassInfo &info = classes_.at(base.name);
+        for (const Param &field : info.fields)
+            if (field.name == n.name)
+                return field.type;
+        error(e, info.methodReturns.count(n.name) ? "'" + n.name + "' is a method, call it as " + n.name + "(...)"
+                                                  : "class '" + base.name + "' has no field '" + n.name + "'");
+        return Type::Error;
+    }
+
+    Type infer(ClassLit &n, const Expr &e)
+    {
+        auto it = classes_.find(n.name);
+        if (it == classes_.end())
+        {
+            for (FieldInit &init : n.fields)
+                valueOf(*init.value);
+            error(e, "unknown type '" + n.name + "'");
+            return Type::Error;
+        }
+        std::unordered_set<std::string> seen;
+        for (FieldInit &init : n.fields)
+        {
+            const Param *field = nullptr;
+            for (const Param &candidate : it->second.fields)
+                if (candidate.name == init.name)
+                    field = &candidate;
+            Type value = valueOf(*init.value, field ? &field->type : nullptr);
+            if (!field)
+                error(init, "class '" + n.name + "' has no field '" + init.name + "'");
+            else if (!seen.insert(init.name).second)
+                error(init, "field '" + init.name + "' is given twice");
+            else if (value != Type::Error && !assignable(field->type, value))
+                error(*init.value, "cannot assign " + quote(value) + " to the field '" + init.name + "' of type " +
+                                       quote(field->type));
+        }
+        return Type::classType(n.name);
     }
 
     Type infer(CharLit &, const Expr &) { return Type::Char; }
@@ -420,7 +577,7 @@ class Analyzer
             break;
         case TokenKind::Eq:
         case TokenKind::NotEq:
-            if (numeric || (l == r && isScalar(l)))
+            if (numeric || (l == r && isScalar(l)) || (isObjectish(l) && isObjectish(r)))
                 return Type::Bool;
             break;
         case TokenKind::AndAnd:
@@ -489,6 +646,11 @@ class Analyzer
             Type t = valueOf(*x, elem ? &*elem : nullptr);
             if (t == Type::Error)
                 continue;
+            if (!elem && t == Type::Null)
+            {
+                error(*x, "cannot tell the element type of 'null' here; write it as a typed declaration");
+                continue;
+            }
             if (!elem)
                 elem = t;
             else if (!assignable(*elem, t))
@@ -545,6 +707,10 @@ class Analyzer
     {
         static const std::unordered_map<std::string, size_t> arity = {
             {"toString", 1}, {"len", 1}, {"push", 2}, {"pop", 1}};
+        if (n.callee == "print" || n.callee == "toString")
+            for (size_t i = 0; i < args.size(); ++i)
+                if (args[i] != Type::Error && !printable(args[i]))
+                    error(*n.args[i], "cannot print a value of type " + quote(args[i]));
         auto required = arity.find(n.callee);
         if (required != arity.end() && args.size() != required->second)
         {
@@ -570,13 +736,50 @@ class Analyzer
         return n.callee == "pop" ? *args[0].elem : funcs_.at(n.callee).ret;
     }
 
+    // value.method(args) on an object: args[0] is the receiver, already checked.
+    Type inferMethodCall(Call &n, const Expr &e, const Type &receiver)
+    {
+        const ClassInfo &info = classes_.at(receiver.name);
+        auto params = info.methodParams.find(n.callee);
+        std::vector<Type> argTypes;
+        for (size_t i = 1; i < n.args.size(); ++i)
+        {
+            const Type *expected =
+                params != info.methodParams.end() && i - 1 < params->second.size() ? &params->second[i - 1] : nullptr;
+            argTypes.push_back(valueOf(*n.args[i], expected));
+        }
+        if (params == info.methodParams.end())
+        {
+            error(e, "class '" + receiver.name + "' has no method '" + n.callee + "'");
+            return Type::Error;
+        }
+        if (argTypes.size() != params->second.size())
+        {
+            error(e, "method '" + n.callee + "' expects " + std::to_string(params->second.size()) +
+                         " argument(s) but got " + std::to_string(argTypes.size()));
+            return info.methodReturns.at(n.callee);
+        }
+        for (size_t i = 0; i < argTypes.size(); ++i)
+            if (argTypes[i] != Type::Error && !assignable(params->second[i], argTypes[i]))
+                error(*n.args[i + 1], "argument " + std::to_string(i + 1) + " of '" + n.callee + "' must be " +
+                                          quote(params->second[i]) + " but is " + quote(argTypes[i]));
+        return info.methodReturns.at(n.callee);
+    }
+
     Type infer(Call &n, const Expr &e)
     {
         static const std::unordered_set<std::string> methods = {"len", "push", "pop"};
+        std::optional<Type> receiver;
+        if (n.method)
+        {
+            receiver = valueOf(*n.args[0]);
+            if (receiver->kind == TypeKind::Class)
+                return inferMethodCall(n, e, *receiver);
+        }
         if (n.method != (methods.count(n.callee) > 0))
         {
-            for (ExprPtr &arg : n.args)
-                checkExpr(*arg);
+            for (size_t i = receiver ? 1 : 0; i < n.args.size(); ++i)
+                checkExpr(*n.args[i]);
             error(e, n.method ? "'" + n.callee + "' is not a method"
                               : "'" + n.callee + "' is a method: write value." + n.callee + "(...)");
             return Type::Error;
@@ -600,7 +803,7 @@ class Analyzer
                 expected = &sig.params[i];
             else if (n.callee == "push" && i == 1 && argTypes[0].kind == TypeKind::List)
                 expected = argTypes[0].elem.get();
-            argTypes.push_back(valueOf(*n.args[i], expected));
+            argTypes.push_back(i == 0 && receiver ? *receiver : valueOf(*n.args[i], expected));
         }
 
         if (sig.anyArgs)

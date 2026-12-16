@@ -58,7 +58,8 @@ bool isAssignOp(TokenKind kind)
 
 bool isAssignable(const Expr &expr)
 {
-    return std::holds_alternative<Ident>(expr.node) || std::holds_alternative<Index>(expr.node);
+    return std::holds_alternative<Ident>(expr.node) || std::holds_alternative<Index>(expr.node) ||
+           std::holds_alternative<Member>(expr.node);
 }
 
 bool isTypeToken(TokenKind kind)
@@ -100,7 +101,9 @@ class Parser
             size_t start = pos_;
             try
             {
-                program.items.push_back(check(TokenKind::KwFunc) ? parseFunc() : parseStatement());
+                program.items.push_back(check(TokenKind::KwFunc)    ? parseFunc()
+                                        : check(TokenKind::KwClass) ? parseClass()
+                                                                    : parseStatement());
             }
             catch (Abort &)
             {
@@ -168,6 +171,7 @@ class Parser
             case TokenKind::KwTry:
             case TokenKind::KwThrow:
             case TokenKind::KwConst:
+            case TokenKind::KwClass:
             case TokenKind::RBrace:
                 return;
             default:
@@ -230,14 +234,64 @@ class Parser
         case TokenKind::TypeChar:
             advance();
             return Type::Char;
+        case TokenKind::Identifier:
+            advance();
+            return Type::classType(token.text);
         default:
             fail(token, "expected a type but found " + describe(token));
         }
     }
 
+    // A statement starting with a type: `int x`, `Point p`, `Point[] ps`, `Point[3] ps`. A bare identifier
+    // starts an expression unless another identifier follows its brackets.
+    bool startsDeclaration() const
+    {
+        if (isTypeToken(peek().kind))
+            return true;
+        if (!check(TokenKind::Identifier))
+            return false;
+        size_t i = pos_ + 1;
+        while (toks_[i].kind == TokenKind::LBracket)
+        {
+            ++i;
+            if (toks_[i].kind == TokenKind::IntLiteral)
+                ++i;
+            if (toks_[i].kind != TokenKind::RBracket)
+                return false;
+            ++i;
+        }
+        return toks_[i].kind == TokenKind::Identifier;
+    }
+
     StmtPtr parseFunc()
     {
         const Token &keyword = advance();
+        return makeStmt(keyword, parseFuncRest());
+    }
+
+    StmtPtr parseClass()
+    {
+        const Token &keyword = advance();
+        ClassDecl node;
+        node.name = expect(TokenKind::Identifier, "a class name").text;
+        expect(TokenKind::LBrace, "'{'");
+        while (!check(TokenKind::RBrace) && !check(TokenKind::Eof))
+        {
+            if (match(TokenKind::KwFunc))
+            {
+                node.methods.push_back(parseFuncRest());
+                continue;
+            }
+            Type type = parseType();
+            node.fields.push_back({type, expect(TokenKind::Identifier, "a field name").text});
+            expect(TokenKind::Semicolon, "';'");
+        }
+        expect(TokenKind::RBrace, "'}'");
+        return makeStmt(keyword, std::move(node));
+    }
+
+    FuncDecl parseFuncRest()
+    {
         FuncDecl func;
         func.name = expect(TokenKind::Identifier, "a function name").text;
         func.ret = Type::Void;
@@ -254,7 +308,7 @@ class Parser
         if (match(TokenKind::Arrow))
             func.ret = match(TokenKind::TypeVoid) ? Type::Void : parseType();
         func.body = parseBlock();
-        return makeStmt(keyword, std::move(func));
+        return func;
     }
 
     Block parseBlock()
@@ -293,7 +347,7 @@ class Parser
             expect(TokenKind::Semicolon, "';'");
             return decl;
         }
-        if (isTypeToken(token.kind))
+        if (startsDeclaration())
         {
             StmtPtr decl = parseVarDecl();
             expect(TokenKind::Semicolon, "';'");
@@ -329,6 +383,8 @@ class Parser
             return makeStmt(token, parseBlock());
         case TokenKind::KwFunc:
             fail(token, "functions can only be declared at the top level");
+        case TokenKind::KwClass:
+            fail(token, "classes can only be declared at the top level");
         default:
         {
             ExprPtr expr = parseExpression();
@@ -383,7 +439,7 @@ class Parser
         For node;
         if (!check(TokenKind::Semicolon))
         {
-            if (isTypeToken(peek().kind))
+            if (startsDeclaration())
             {
                 node.init = parseVarDecl();
             }
@@ -496,9 +552,13 @@ class Parser
             else if (token.kind == TokenKind::Dot)
             {
                 advance();
-                const Token &name = expect(TokenKind::Identifier, "a method name");
-                expect(TokenKind::LParen, "'('");
+                const Token &name = expect(TokenKind::Identifier, "a field or method name");
                 int line = expr->line, col = expr->col;
+                if (!match(TokenKind::LParen))
+                {
+                    expr = makeExpr(line, col, Member{std::move(expr), name.text});
+                    continue;
+                }
                 Call call{name.text, {}, true};
                 call.args.push_back(std::move(expr));
                 if (!check(TokenKind::RParen))
@@ -532,6 +592,33 @@ class Parser
                 return expr;
             }
         }
+    }
+
+    // Name { } or Name { field: ...: only these shapes, so a block after an expression is never mistaken for one.
+    bool startsClassLiteral() const
+    {
+        if (toks_[pos_ + 1].kind != TokenKind::LBrace)
+            return false;
+        return toks_[pos_ + 2].kind == TokenKind::RBrace ||
+               (toks_[pos_ + 2].kind == TokenKind::Identifier && toks_[pos_ + 3].kind == TokenKind::Colon);
+    }
+
+    ExprPtr parseClassLiteral()
+    {
+        const Token &name = advance();
+        advance();
+        ClassLit node{name.text, {}};
+        if (!check(TokenKind::RBrace))
+        {
+            do
+            {
+                const Token &field = expect(TokenKind::Identifier, "a field name");
+                expect(TokenKind::Colon, "':'");
+                node.fields.push_back({field.text, parseExpression(), field.line, field.col});
+            } while (match(TokenKind::Comma));
+        }
+        expect(TokenKind::RBrace, "'}'");
+        return makeExpr(name, std::move(node));
     }
 
     ExprPtr parseTemplate()
@@ -603,7 +690,12 @@ class Parser
         case TokenKind::KwFalse:
             advance();
             return makeExpr(token, BoolLit{token.kind == TokenKind::KwTrue});
+        case TokenKind::KwNull:
+            advance();
+            return makeExpr(token, NullLit{});
         case TokenKind::Identifier:
+            if (startsClassLiteral())
+                return parseClassLiteral();
             advance();
             return makeExpr(token, Ident{token.text});
         case TokenKind::LParen:

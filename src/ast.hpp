@@ -18,7 +18,9 @@ enum class TypeKind
     Void,
     Error, // result of an expression that already produced a diagnostic
     Array, // fixed length, int[3]
-    List   // growable, int[]
+    List,  // growable, int[]
+    Class, // a user-defined class, held by reference
+    Null   // the type of the `null` literal
 };
 
 struct Type
@@ -26,10 +28,12 @@ struct Type
     TypeKind kind = TypeKind::Error;
     std::shared_ptr<const Type> elem; // element type of Array and List
     long long length = 0;             // Array only
+    std::string name;                 // Class only
 
-    static const Type Int, Float, Bool, String, Char, Void, Error;
+    static const Type Int, Float, Bool, String, Char, Void, Error, Null;
     static Type array(Type elem, long long length);
     static Type list(Type elem);
+    static Type classType(std::string name);
 
     bool operator==(const Type &other) const;
 };
@@ -99,6 +103,26 @@ struct Template
 {
     std::vector<ExprPtr> parts;
 };
+struct NullLit
+{
+};
+struct Member // a field read or write: base.name
+{
+    ExprPtr base;
+    std::string name;
+};
+struct FieldInit
+{
+    std::string name;
+    ExprPtr value;
+    int line;
+    int col;
+};
+struct ClassLit // Point { x: 1, y: 2 }
+{
+    std::string name;
+    std::vector<FieldInit> fields;
+};
 // For a method call `a.push(x)` the receiver is args[0] and method is set.
 struct Call
 {
@@ -110,7 +134,7 @@ struct Call
 struct Expr
 {
     std::variant<IntLit, FloatLit, StringLit, CharLit, BoolLit, Ident, Unary, Binary, Assign, IncDec, Template,
-                 ArrayLit, Index, Call>
+                 ArrayLit, Index, NullLit, Member, ClassLit, Call>
         node;
     int line;
     int col;
@@ -196,9 +220,17 @@ struct FuncDecl
     Block body;
 };
 
+struct ClassDecl
+{
+    std::string name;
+    std::vector<Param> fields;
+    std::vector<FuncDecl> methods;
+};
+
 struct Stmt
 {
-    std::variant<VarDecl, ExprStmt, If, While, For, Return, Break, Continue, Throw, Try, Block, FuncDecl> node;
+    std::variant<VarDecl, ExprStmt, If, While, For, Return, Break, Continue, Throw, Try, Block, FuncDecl, ClassDecl>
+        node;
     int line;
     int col;
 };

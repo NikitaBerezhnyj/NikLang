@@ -5,6 +5,7 @@
 #include <cstring>
 #include <sstream>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace
 {
@@ -30,6 +31,7 @@ declare i64 @nl_index_of(ptr, ptr)
 declare ptr @nl_repeat(ptr, i64)
 @nl_error = external global ptr
 declare void @nl_uncaught()
+declare ptr @nl_object_new(i64, i64)
 declare ptr @nl_list_new(i64, i64, i64)
 declare ptr @nl_elem(ptr, i64)
 declare i64 @nl_list_len(ptr)
@@ -55,6 +57,8 @@ const char *llvmType(Type type)
     case TypeKind::String:
     case TypeKind::Array:
     case TypeKind::List:
+    case TypeKind::Class:
+    case TypeKind::Null:
         return "ptr";
     default:
         return "void";
@@ -111,6 +115,9 @@ std::string zeroValue(Type type, const std::string &emptyString)
         return "false";
     case TypeKind::String:
         return emptyString;
+    case TypeKind::Class:
+    case TypeKind::Null:
+        return "null";
     default:
         return "0";
     }
@@ -245,7 +252,12 @@ struct Fn
 class Generator
 {
   public:
-    explicit Generator(const Program &program) : program_(program) {}
+    explicit Generator(const Program &program) : program_(program)
+    {
+        for (const StmtPtr &item : program.items)
+            if (auto *cls = std::get_if<ClassDecl>(&item->node))
+                classes_[cls->name] = {cls, static_cast<int>(classes_.size())};
+    }
 
     std::string run()
     {
@@ -268,6 +280,12 @@ class Generator
     const Program &program_;
     Fn *fn_ = nullptr;
     std::vector<std::unordered_map<std::string, Var>> scopes_;
+    struct ClassInfo
+    {
+        const ClassDecl *decl;
+        int tag;
+    };
+    std::unordered_map<std::string, ClassInfo> classes_;
     std::vector<Loop> loops_;
     std::vector<std::string> handlers_; // labels of the active catch / finally-unwind blocks, innermost last
     std::vector<FinallyFrame> finallies_;
@@ -658,7 +676,16 @@ class Generator
 
     void stmt(const Block &n) { genBlock(n); }
 
-    void stmt(const FuncDecl &n)
+    void stmt(const FuncDecl &n) { genFunction(n, n.name, nullptr); }
+
+    void stmt(const ClassDecl &n)
+    {
+        Type self = Type::classType(n.name);
+        for (const FuncDecl &method : n.methods)
+            genFunction(method, n.name + "." + method.name, &self);
+    }
+
+    void genFunction(const FuncDecl &n, const std::string &symbol, const Type *self)
     {
         Fn local;
         local.ret = n.ret;
@@ -666,7 +693,9 @@ class Generator
         fn_ = &local;
         scopes_.emplace_back();
 
-        std::string params;
+        std::string params = self ? "ptr %this.arg" : "";
+        if (self)
+            declare("this", *self, "%this.arg");
         for (const Param &p : n.params)
             params += std::string(params.empty() ? "" : ", ") + llvmType(p.type) + " %" + p.name + ".arg";
         for (const Param &p : n.params)
@@ -682,7 +711,7 @@ class Generator
                 "\n";
 
         scopes_.pop_back();
-        functions_ += std::string("define ") + llvmType(n.ret) + " @nl." + n.name + "(" + params + ") {\nentry:\n" +
+        functions_ += std::string("define ") + llvmType(n.ret) + " @nl." + symbol + "(" + params + ") {\nentry:\n" +
                       local.allocas + local.body + "}\n\n";
         fn_ = saved;
     }
@@ -709,6 +738,99 @@ class Generator
             result = emit("call ptr @nl_str_concat(ptr " + result + ", ptr " + next + ")");
         }
         return result;
+    }
+
+    std::string val(const NullLit &, const Expr &) { return "null"; }
+
+    // Every field takes an 8-byte slot after the type tag in slot 0.
+    int fieldOffset(const std::string &className, const std::string &field) const
+    {
+        const auto &fields = classes_.at(className).decl->fields;
+        for (size_t i = 0; i < fields.size(); ++i)
+            if (fields[i].name == field)
+                return static_cast<int>(8 * (i + 1));
+        return 0;
+    }
+
+    void checkObject(const std::string &object)
+    {
+        std::string isNull = emit("icmp eq ptr " + object + ", null");
+        std::string fail = label("null.ref");
+        std::string ok = label("null.ok");
+        terminate("br i1 " + isNull + ", label %" + fail + ", label %" + ok);
+        startBlock(fail);
+        raiseConstant("null reference");
+        startBlock(ok);
+    }
+
+    std::string fieldAddress(const Member &n)
+    {
+        std::string object = genExpr(*n.base);
+        checkObject(object);
+        return emit("getelementptr i8, ptr " + object + ", i64 " +
+                    std::to_string(fieldOffset(n.base->type.name, n.name)));
+    }
+
+    std::string val(const Member &n, const Expr &e)
+    {
+        return emit(std::string("load ") + llvmType(e.type) + ", ptr " + fieldAddress(n));
+    }
+
+    std::string val(const ClassLit &n, const Expr &)
+    {
+        const ClassInfo &info = classes_.at(n.name);
+        std::string object = emit("call ptr @nl_object_new(i64 " + std::to_string(8 * (info.decl->fields.size() + 1)) +
+                                  ", i64 " + std::to_string(info.tag) + ")");
+        std::unordered_set<std::string> given;
+        for (const FieldInit &init : n.fields)
+        {
+            const Param *field = nullptr;
+            for (const Param &candidate : info.decl->fields)
+                if (candidate.name == init.name)
+                    field = &candidate;
+            std::string value = convert(genExpr(*init.value), init.value->type, field->type);
+            std::string ptr =
+                emit("getelementptr i8, ptr " + object + ", i64 " + std::to_string(fieldOffset(n.name, init.name)));
+            line(std::string("store ") + llvmType(field->type) + " " + value + ", ptr " + ptr);
+            given.insert(init.name);
+        }
+        for (const Param &field : info.decl->fields)
+        {
+            if (given.count(field.name) || (field.type.kind != TypeKind::String && !isAggregate(field.type)))
+                continue;
+            std::string value = zero(field.type);
+            std::string ptr =
+                emit("getelementptr i8, ptr " + object + ", i64 " + std::to_string(fieldOffset(n.name, field.name)));
+            line(std::string("store ptr ") + value + ", ptr " + ptr);
+        }
+        return object;
+    }
+
+    std::string genMethodCall(const Call &n, const Expr &e)
+    {
+        const std::string &className = n.args[0]->type.name;
+        const FuncDecl *method = nullptr;
+        for (const FuncDecl &candidate : classes_.at(className).decl->methods)
+            if (candidate.name == n.callee)
+                method = &candidate;
+        std::string receiver = genExpr(*n.args[0]);
+        checkObject(receiver);
+        std::string args = "ptr " + receiver;
+        for (size_t i = 1; i < n.args.size(); ++i)
+        {
+            Type paramType = method->params[i - 1].type;
+            args += std::string(", ") + llvmType(paramType) + " " +
+                    convert(genExpr(*n.args[i]), n.args[i]->type, paramType);
+        }
+        std::string call =
+            std::string("call ") + llvmType(e.type) + " @nl." + className + "." + n.callee + "(" + args + ")";
+        if (e.type == Type::Void)
+        {
+            line(call);
+            checkError();
+            return "";
+        }
+        return emitChecked(call);
     }
 
     std::string val(const Ident &n, const Expr &)
@@ -739,7 +861,8 @@ class Generator
         if (e.type == Type::String)
             return emit("call ptr @nl_str_concat(ptr " + l + ", ptr " + r + ")");
         bool isCompare = e.type == Type::Bool;
-        Type opType = isCompare ? (lt == rt ? lt : Type::Float) : e.type;
+        bool objects = lt.kind == TypeKind::Class || lt.kind == TypeKind::Null;
+        Type opType = isCompare ? (lt == rt ? lt : objects ? Type::Null : Type::Float) : e.type;
         l = convert(l, lt, opType);
         r = convert(r, rt, opType);
 
@@ -788,6 +911,8 @@ class Generator
             const Var &var = lookup(id->name);
             return {var.type, var.ptr, "", ""};
         }
+        if (auto *member = std::get_if<Member>(&target.node))
+            return {target.type, fieldAddress(*member), "", ""};
         const Index &element = std::get<Index>(target.node);
         std::string list = genExpr(*element.base);
         return {target.type, "", list, genExpr(*element.index)};
@@ -853,6 +978,8 @@ class Generator
 
     std::string val(const Call &n, const Expr &e)
     {
+        if (n.method && n.args[0]->type.kind == TypeKind::Class)
+            return genMethodCall(n, e);
         if (n.callee == "print")
             return genPrint(n);
         if (n.callee == "toString")
