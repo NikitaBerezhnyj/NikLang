@@ -30,6 +30,7 @@ const std::unordered_map<std::string_view, TokenKind> keywords = {
     {"return", TokenKind::KwReturn},
     {"try", TokenKind::KwTry},
     {"const", TokenKind::KwConst},
+    {"in", TokenKind::KwIn},
     {"extends", TokenKind::KwExtends},
     {"implements", TokenKind::KwImplements},
     {"interface", TokenKind::KwInterface},

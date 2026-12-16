@@ -116,6 +116,7 @@ class Parser
   private:
     const std::vector<Token> &toks_;
     size_t pos_ = 0;
+    int forEachCount_ = 0;
     std::vector<Diagnostic> errors_;
 
     const Token &peek() const { return toks_[pos_]; }
@@ -565,10 +566,60 @@ class Parser
         return makeStmt(keyword, While{std::move(cond), parseBlock()});
     }
 
+    // True when the header reads `T name in ...`: an `in` before the first ';' or ')'.
+    bool startsForEach() const
+    {
+        for (size_t i = pos_; toks_[i].kind != TokenKind::Semicolon && toks_[i].kind != TokenKind::RParen &&
+                              toks_[i].kind != TokenKind::LBrace && toks_[i].kind != TokenKind::Eof;
+             ++i)
+            if (toks_[i].kind == TokenKind::KwIn)
+                return true;
+        return false;
+    }
+
+    // for (T x in xs) body  becomes  { var .xs = xs; for (int .i = 0; .i < .xs.len(); .i++) { T x = .xs[.i]; body } }
+    // so that `continue` still reaches the step and nothing below the parser needs to know about it.
+    StmtPtr parseForEach(const Token &keyword)
+    {
+        bool isAuto = match(TokenKind::KwVar);
+        Type type = isAuto ? Type::Error : parseType();
+        std::string name = expect(TokenKind::Identifier, "a variable name").text;
+        expect(TokenKind::KwIn, "'in'");
+        ExprPtr collection = parseExpression();
+        expect(TokenKind::RParen, "')'");
+
+        std::string id = std::to_string(forEachCount_++);
+        std::string items = ".items" + id, index = ".index" + id;
+        auto ident = [&](const std::string &n) { return makeExpr(keyword, Ident{n, ""}); };
+
+        VarDecl list{Type::Error, items, std::move(collection)};
+        list.isAuto = true;
+        Call length{"len", {}, true, false, ""};
+        length.args.push_back(ident(items));
+
+        For loop;
+        loop.init = makeStmt(keyword, VarDecl{Type::Int, index, makeExpr(keyword, IntLit{0})});
+        loop.cond = makeExpr(keyword, Binary{TokenKind::Lt, ident(index), makeExpr(keyword, std::move(length))});
+        loop.step = makeExpr(keyword, IncDec{TokenKind::PlusPlus, ident(index)});
+        VarDecl element{type, name, makeExpr(keyword, Index{ident(items), ident(index)})};
+        element.isAuto = isAuto;
+        loop.body.stmts.push_back(makeStmt(keyword, std::move(element)));
+        Block body = parseBlock();
+        for (StmtPtr &stmt : body.stmts)
+            loop.body.stmts.push_back(std::move(stmt));
+
+        Block outer;
+        outer.stmts.push_back(makeStmt(keyword, std::move(list)));
+        outer.stmts.push_back(makeStmt(keyword, std::move(loop)));
+        return makeStmt(keyword, std::move(outer));
+    }
+
     StmtPtr parseFor()
     {
         const Token &keyword = advance();
         expect(TokenKind::LParen, "'('");
+        if (startsForEach())
+            return parseForEach(keyword);
         For node;
         if (!check(TokenKind::Semicolon))
         {
