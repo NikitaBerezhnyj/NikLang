@@ -6,7 +6,8 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done. Order below is a 
 
 - [x] Semantic analysis: scopes, types, int -> float widening, builtins (stage 3)
 - [x] LLVM IR codegen and runtime (stage 4)
-- [ ] break / continue, `%`, `const`
+- [x] break / continue
+- [ ] `const`
 
 ## Builtins
 
@@ -35,3 +36,19 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done. Order below is a 
 ## Later
 
 - Generics, interfaces (`trait`), optional values (null safety), string interpolation, LSP
+
+## Release plan
+
+- **v0.2.0, data.** `break`/`continue` (done), memory strategy for heap values (allocate through one runtime
+  function and never free), strings (`+`, `len`, `s[i]`, comparison, `substring`, `indexOf`), arrays and lists,
+  bounds-checked indexing with a readable runtime error. Released when all of that works on the three platforms.
+- **v0.3.0, errors.** `try` / `catch` / `finally`, catchable runtime errors.
+- **v0.4.0, structure.** `struct`, `impl` methods, modules (`import` / `export`).
+- Maps wait until the language has a way to write types with parameters.
+
+## Arrays and lists (decided)
+
+- `int[3] a = [1, 2, 3];` is a fixed-length array: the length is part of the type and cannot change.
+- `int[] a = [1, 2, 3];` is a list that can grow with `push` and shrink with `pop`.
+- `int[3] a;` holds three zeros, `int[] a;` is empty.
+- Built-ins are plain functions, like `print`: `len(a)`, `push(a, x)`, `pop(a)`, `substring(s, from, count)`.

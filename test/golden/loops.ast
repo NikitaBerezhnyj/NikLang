@@ -1,0 +1,20 @@
+var int total = 0
+for init=[var int i = 0] cond=[(< i 10)] step=[(i++)]
+  if (== (% i 2) 0)
+    continue
+  if (> i 7)
+    break
+  expr (+= total i)
+expr (call print total)
+var int n = 0
+while true
+  expr (n++)
+  if (< n 3)
+    continue
+  break
+expr (call print n)
+for init=[var int a = 0] cond=[(< a 3)] step=[(a++)]
+  for init=[var int b = 0] cond=[(< b 3)] step=[(b++)]
+    if (== b 1)
+      break
+    expr (call print a b)

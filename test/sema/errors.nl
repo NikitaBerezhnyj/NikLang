@@ -30,3 +30,6 @@ return 5;
 a();
 g(1, 2) + 1;
 int w = x + 1;
+break;
+continue;
+func loopless() { break; }

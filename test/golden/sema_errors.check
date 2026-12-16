@@ -26,3 +26,6 @@ test/sema/errors.nl:28:7: error: argument 1 of 'toInt' must be 'string' but is '
 test/sema/errors.nl:29:1: error: 'return' outside of a function
 test/sema/errors.nl:30:1: error: 'a' is a variable, not a function
 test/sema/errors.nl:32:9: error: undeclared variable 'x'
+test/sema/errors.nl:33:1: error: 'break' outside of a loop
+test/sema/errors.nl:34:1: error: 'continue' outside of a loop
+test/sema/errors.nl:35:19: error: 'break' outside of a loop

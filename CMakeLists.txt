@@ -56,3 +56,6 @@ add_golden_test(check_errors test/sema/errors.nl -c test/golden/sema_errors.chec
 add_golden_test(run_features test/run/features.nl -r test/run/features.expected)
 add_golden_test(run_names test/run/names.nl -r test/run/names.expected)
 add_golden_test(run_badint test/run/badint.nl -r test/run/badint.expected)
+
+add_golden_test(ast_loops test/run/loops.nl -p test/golden/loops.ast)
+add_golden_test(run_loops test/run/loops.nl -r test/run/loops.expected)
