@@ -1,6 +1,6 @@
 # NikLang: what a 1.0 needs
 
-Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, v0.2.0 (strings, arrays, lists) is released and v0.3.0 (errors, const, classes, modules) is in progress. Order below is a suggestion.
+Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, v0.2.0 (strings, arrays, lists) is released and v0.3.0 (errors, const, classes, modules) is ready. Order below is a suggestion.
 
 ## Core, already planned
 
@@ -50,7 +50,7 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, v0.2.0 (strings, 
 - **v0.2.0, data (done).** `break`/`continue` (done), memory strategy for heap values (allocate through one runtime
   function and never free), strings (`+`, `len`, `s[i]`, comparison, `substring`, `indexOf`), arrays and lists,
   bounds-checked indexing with a readable runtime error. Released when all of that works on the three platforms.
-- **v0.3.0, structure.** Errors (`throw`, `try` / `catch` / `finally`, catchable runtime errors; done), `const`,
+- **v0.3.0, structure (done).** Errors (`throw`, `try` / `catch` / `finally`, catchable runtime errors; done), `const`,
   classes, modules (`import` / `export`), `extern func` and `std/math`.
 - **v0.4.0, object-oriented programming.** Inheritance, `override`, interfaces, access modifiers, constructors.
 - Maps wait until the language has a way to write types with parameters.

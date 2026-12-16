@@ -45,6 +45,33 @@ for (int i = 0; i < scores.len(); i++) {
 print(names, " ", scores);
 ```
 
+Classes, errors and the standard library:
+
+```
+import { sqrt } from "std/math";
+
+class Point {
+    float x;
+    float y;
+
+    func length() -> float { return sqrt(this.x * this.x + this.y * this.y); }
+}
+
+const int LIMIT = 3;
+
+try {
+    Point p = Point { x: 3, y: 4 };
+    print(p.length());
+    if (p.length() > LIMIT) { throw "too far"; }
+} catch (string e) {
+    print("error: ", e);
+} finally {
+    print("done");
+}
+```
+
+Other files are imported by path (`import { Point } from "./geometry.nl";`) and only what is marked `export` is visible to them.
+
 More programs live in [`test/`](test). The grammar is in [`docs/grammar.txt`](docs/grammar.txt), the implementation plan in [`docs/PLAN.md`](docs/PLAN.md) and the list of planned features in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Requirements
