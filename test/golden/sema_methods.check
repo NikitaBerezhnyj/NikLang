@@ -1,0 +1,5 @@
+test/sema/methods.nl:2:7: error: 'len' is a method: write value.len(...)
+test/sema/methods.nl:3:1: error: 'push' is a method: write value.push(...)
+test/sema/methods.nl:4:1: error: 'foo' is not a method
+test/sema/methods.nl:5:1: error: 'substring' is not a method
+test/sema/methods.nl:6:7: error: 'len' expects 0 argument(s) but got 1

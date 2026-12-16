@@ -36,7 +36,7 @@ func loopless() { break; }
 string s1 = "a" + 'b';
 s1 -= "x";
 s1 += 1;
-print(len(5));
+print(5.len());
 print(substring("abc", 1));
 string t1 = `${print(1)}`;
 string t2 = `a ${undefinedName}`;

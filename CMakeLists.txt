@@ -70,3 +70,4 @@ add_golden_test(check_arrays test/sema/arrays.nl -c test/golden/sema_arrays.chec
 add_golden_test(run_arrays test/run/arrays.nl -r test/run/arrays.expected)
 add_golden_test(run_index_error test/run/index_error.nl -r test/run/index_error.expected)
 add_golden_test(run_pop_error test/run/pop_error.nl -r test/run/pop_error.expected)
+add_golden_test(check_methods test/sema/methods.nl -c test/golden/sema_methods.check)

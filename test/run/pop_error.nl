@@ -1,3 +1,3 @@
 int[] xs;
 print("before");
-pop(xs);
+xs.pop();

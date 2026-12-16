@@ -6,10 +6,10 @@ test/sema/arrays.nl:5:5: error: an array of length 3 needs exactly that many ele
 test/sema/arrays.nl:6:11: error: cannot assign 'int[3]' to 'c' of type 'int[]'
 test/sema/arrays.nl:8:1: error: cannot modify a character of a string, strings are read-only
 test/sema/arrays.nl:9:1: error: cannot modify a character of a string, strings are read-only
-test/sema/arrays.nl:11:6: error: 'push' needs a list (like int[]) but got 'int[3]'
-test/sema/arrays.nl:12:5: error: 'pop' needs a list (like int[]) but got 'int'
-test/sema/arrays.nl:13:10: error: cannot push 'string' into 'int[]'
-test/sema/arrays.nl:14:1: error: 'push' expects 2 argument(s) but got 1
+test/sema/arrays.nl:11:1: error: 'push' needs a list (like int[]) but got 'int[3]'
+test/sema/arrays.nl:12:1: error: 'pop' needs a list (like int[]) but got 'int'
+test/sema/arrays.nl:13:9: error: cannot push 'string' into 'int[]'
+test/sema/arrays.nl:14:1: error: 'push' expects 1 argument(s) but got 0
 test/sema/arrays.nl:15:7: error: 'len' expects a string, an array or a list but got 'int'
 test/sema/arrays.nl:16:9: error: operator '==' cannot be applied to 'int[3]' and 'int[3]'
 test/sema/arrays.nl:17:10: error: index must be 'int' but is 'string'

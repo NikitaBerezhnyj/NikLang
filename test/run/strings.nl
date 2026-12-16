@@ -16,7 +16,7 @@ print(`braces: ${first == "Hello" && n > 2}`);
 print(`escapes: \${not interpolated} \` tick`);
 print(``);
 
-print(len("hello"), " ", len(""), " ", len(first + first));
+print("hello".len(), " ", "".len(), " ", (first + first).len());
 print(substring("abcdef", 2, 3), "|", substring("abc", 3, 0), "|");
 print(indexOf("hello", "ll"), " ", indexOf("hello", "z"));
 print(repeat("ab", 3), "|", repeat("x", 0), "|");
