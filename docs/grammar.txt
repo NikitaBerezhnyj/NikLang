@@ -6,7 +6,8 @@ item          : import | export | function_decl | class_decl | extern_decl | sta
 import        : "import" "{" IDENT { "," IDENT } "}" "from" STRING ";"
 export        : "export" ( function_decl | class_decl | const_decl | extern_decl )
 extern_decl   : "extern" "func" IDENT "(" [ params ] ")" "->" ( type | "void" ) ";"
-class_decl    : "class" IDENT "{" { [ access ] ( field | function_decl ) } "}"
+class_decl    : "class" IDENT "{" { [ access ] ( field | function_decl | constructor ) } "}"
+constructor   : "constructor" "(" [ params ] ")" block
 access        : "public" | "protected" | "private"
 field         : type IDENT ";"
 
@@ -86,7 +87,9 @@ Constants, classes and modules
     Classes are references, like arrays; class variables and fields start as null.
   - Members are private by default: only the class's own methods may use them, and that includes class literals.
     public opens a member to everyone. protected is accepted already but equals private until extends exists.
-    extends, override, super, interface, new and constructor are reserved for later.
+  - A class with a constructor is created with new Point(1, 2) and never with a literal; a class without one is created
+    with a literal and never with new. The constructor has no result type and its access defaults to private like any
+    member, so write public constructor. extends, override, super and interface are reserved for later.
   - import and export, file paths and libraries: see docs/ROADMAP.md. Statements may appear at the top level only in the
     main file; other files hold imports, declarations and variable or constant declarations. Only func, class and const
     can be exported.

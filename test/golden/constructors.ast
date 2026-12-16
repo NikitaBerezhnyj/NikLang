@@ -1,0 +1,2 @@
+test/parser/constructors.nl:6:14: error: expected '(' but found ';'
+test/parser/constructors.nl:7:13: error: expected a class name but found '5'

@@ -1,0 +1,11 @@
+test/sema/errors_constructors.nl:2:1: error: class 'Two' has more than one constructor
+test/sema/errors_constructors.nl:9:55: error: this function does not return a value
+test/sema/errors_constructors.nl:11:11: error: class 'Plain' has no constructor, create it as Plain { ... }
+test/sema/errors_constructors.nl:12:10: error: class 'Pair' has a constructor, create it with new Pair(...)
+test/sema/errors_constructors.nl:13:10: error: the constructor of 'Pair' expects 2 argument(s) but got 1
+test/sema/errors_constructors.nl:14:19: error: argument 1 of the constructor must be 'int' but is 'string'
+test/sema/errors_constructors.nl:14:24: error: argument 2 of the constructor must be 'string' but is 'int'
+test/sema/errors_constructors.nl:15:12: error: the constructor of 'Hidden' is private, declare it as public constructor
+test/sema/errors_constructors.nl:16:1: error: unknown type 'Unknown'
+test/sema/errors_constructors.nl:16:13: error: unknown type 'Unknown'
+test/sema/errors_constructors.nl:17:7: error: the field 'a' of 'Pair' is private
