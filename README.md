@@ -190,7 +190,7 @@ Tests are golden tests: each one runs `niklang` with an option on a file from `t
 
 ## Releases
 
-Pushing to `main` starts the [release workflow](.github/workflows/release.yml). It builds and tests the compiler on Linux, Windows and macOS, checks that the binary reports the version from `VERSION`, and, if the tag `v<VERSION>` does not exist yet, creates it together with a GitHub release that contains the three archives. Pushes to `dev` and pull requests only build and test.
+Pushing to `main` starts the [release workflow](.github/workflows/release.yml). It builds and tests the compiler on Linux and Windows, checks that the binary reports the version from `VERSION`, and, if the tag `v<VERSION>` does not exist yet, creates it together with a GitHub release that contains the two archives. Pushes to `dev` and pull requests only build and test.
 
 To publish a new release, change `VERSION` (`MAJOR.MINOR.PATCH`) in the same pull request and merge it into `main`.
 
