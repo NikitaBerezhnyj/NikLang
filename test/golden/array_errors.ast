@@ -1,0 +1,3 @@
+test/parser/array_errors.nl:1:5: error: array length must be a positive number
+test/parser/array_errors.nl:2:14: error: expected an expression but found ';'
+test/parser/array_errors.nl:3:7: error: expected ']' but found 'c'

@@ -4,7 +4,7 @@ test/sema/errors.nl:4:9: error: cannot assign 'float' to 'n' of type 'int'
 test/sema/errors.nl:5:10: error: cannot assign 'int' to 'b' of type 'bool'
 test/sema/errors.nl:6:12: error: cannot assign 'char' to 's' of type 'string'
 test/sema/errors.nl:7:10: error: cannot assign 'string' to 'c' of type 'char'
-test/sema/errors.nl:8:3: error: undeclared variable 'x'
+test/sema/errors.nl:8:1: error: undeclared variable 'x'
 test/sema/errors.nl:9:7: error: undeclared variable 'y'
 test/sema/errors.nl:10:9: error: expression has no value
 test/sema/errors.nl:11:5: error: condition must be 'bool' but is 'int'
@@ -32,7 +32,7 @@ test/sema/errors.nl:35:19: error: 'break' outside of a loop
 test/sema/errors.nl:36:17: error: operator '+' cannot be applied to 'string' and 'char'
 test/sema/errors.nl:37:4: error: operator '-=' cannot be applied to 'string' and 'string'
 test/sema/errors.nl:38:4: error: operator '+=' cannot be applied to 'string' and 'int'
-test/sema/errors.nl:39:11: error: argument 1 of 'len' must be 'string' but is 'int'
+test/sema/errors.nl:39:7: error: 'len' expects a string, an array or a list but got 'int'
 test/sema/errors.nl:40:7: error: function 'substring' expects 3 argument(s) but got 2
 test/sema/errors.nl:41:16: error: expression has no value
 test/sema/errors.nl:42:18: error: undeclared variable 'undefinedName'

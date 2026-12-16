@@ -1,7 +1,7 @@
 test/parser/errors.nl:1:9: error: expected an expression but found ';'
 test/parser/errors.nl:2:9: error: expected a type but found '{'
 test/parser/errors.nl:2:11: error: expected an expression but found '}'
-test/parser/errors.nl:3:7: error: left side of '=' must be a variable
+test/parser/errors.nl:3:7: error: left side of '=' must be a variable or an element
 test/parser/errors.nl:5:1: error: expected ';' but found 'print'
 test/parser/errors.nl:6:20: error: expected an expression but found ';'
 test/parser/errors.nl:7:14: error: expected an expression but found ';'

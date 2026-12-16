@@ -1,0 +1,6 @@
+var int[3] a = (list 1 2 3)
+var int[] xs = (list)
+var int[2][] grid
+expr (= (index a 0) (+ (index a 1) (index (index xs 2) 3)))
+expr ((index a i)++)
+expr (call print (list (list 1) (list 2)) (index a (+ 0 1)))
