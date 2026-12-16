@@ -23,7 +23,7 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, v0.2.0 (strings, 
 - [ ] Strings: Unicode-aware length and indexing (`len` and `s[i]` work on bytes today)
 - [x] Arrays and lists: `int[3]`, `int[]`, nested, `len`, `push`, `pop`, bounds-checked indexing
 - [ ] Maps (need types with parameters first); memory is never freed yet (reference counting later)
-- [ ] Type inference for locals: `var x = 5;` (needs a value; `var p = null;` is an error)
+- [x] Type inference for locals: `var x = 5;` (needs a value; `var p = null;` is an error)
 - [x] Errors: `throw` a string, `try` / `catch (string e)` / `finally`; runtime errors are catchable
 - [ ] Error values richer than a string: an `Error` class with fields, `throw` any object, several `catch` clauses by type
 - [x] Classes with fields, methods and `null`

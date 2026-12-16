@@ -103,3 +103,6 @@ add_golden_test(run_modules test/modules/basic/main.nl -r test/modules/basic/mai
 add_golden_test(check_modules_load test/modules/errors/main.nl -c test/golden/modules_errors.check)
 add_golden_test(check_modules_cycle test/modules/cycle/main.nl -c test/golden/modules_cycle.check)
 add_golden_test(check_modules_access test/modules/access/main.nl -c test/golden/modules_access.check)
+add_golden_test(ast_var_errors test/parser/var_errors.nl -p test/golden/var_errors.ast)
+add_golden_test(check_var test/sema/errors_var.nl -c test/golden/sema_var.check)
+add_golden_test(run_var test/run/var.nl -r test/run/var.expected)

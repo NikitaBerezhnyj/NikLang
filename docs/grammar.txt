@@ -31,7 +31,7 @@ statement     : var_decl ";"
               | block
               | expression ";"
 
-var_decl      : type IDENT [ "=" expression ]
+var_decl      : ( type IDENT [ "=" expression ] ) | ( "var" IDENT "=" expression )
 const_decl    : "const" type IDENT "=" expression ";"
 if_stmt       : "if" "(" expression ")" block { "elif" "(" expression ")" block } [ "else" block ]
 while_stmt    : "while" "(" expression ")" block
@@ -88,6 +88,8 @@ Constants, classes and modules
     main file; other files hold imports, declarations and variable or constant declarations. Only func, class and const
     can be exported.
   - extern func declares a C function the linker resolves; it is meant for the standard library.
+
+  - var takes its type from the value: var n = 5; is an int. It needs a value, which cannot be null or empty [].
 
 Defaults
   - A variable declared without a value holds the zero value of its type: 0, 0.0, false, "", '\0'.

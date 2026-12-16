@@ -1,0 +1,5 @@
+test/sema/errors_var.nl:1:9: error: 'var' cannot tell the type from 'null'; write the type
+test/sema/errors_var.nl:2:9: error: expression has no value
+test/sema/errors_var.nl:3:9: error: cannot tell the element type of an empty list here; write it as a typed declaration, like int[] xs = [];
+test/sema/errors_var.nl:4:9: error: undeclared variable 'undefinedName'
+test/sema/errors_var.nl:6:1: error: 'e' is already declared

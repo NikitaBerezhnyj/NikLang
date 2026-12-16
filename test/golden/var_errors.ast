@@ -1,0 +1,2 @@
+test/parser/var_errors.nl:1:6: error: 'var' needs a value to take its type from
+test/parser/var_errors.nl:2:5: error: expected a variable name but found '='
