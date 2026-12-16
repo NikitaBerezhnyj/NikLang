@@ -19,7 +19,8 @@ static int report(const std::string &file, const std::vector<Diagnostic> &errors
 
 static int usage()
 {
-    std::cerr << "Usage: niklang <file.nl> (-t | -p | -c | --emit-ir | -r | -o <output.exe>)\n"
+    std::cerr << "Usage: niklang <file.nl> (-t | -p | -c | --emit-ir | -r | -o <output>)\n"
+                 "       niklang --version\n"
                  "  -t        print tokens\n"
                  "  -p        print the syntax tree\n"
                  "  -c        check names and types\n"
@@ -31,6 +32,11 @@ static int usage()
 
 int main(int argc, char *argv[])
 {
+    if (argc == 2 && std::string(argv[1]) == "--version")
+    {
+        std::cout << "niklang " NIKLANG_VERSION "\n";
+        return 0;
+    }
     std::string flag = argc >= 3 ? argv[2] : "";
     bool known = flag == "-t" || flag == "-p" || flag == "-c" || flag == "--emit-ir" || flag == "-r" ||
                  (flag == "-o" && argc >= 4);
@@ -83,8 +89,7 @@ int main(int argc, char *argv[])
     }
 
     std::filesystem::path exe = flag == "-o" ? std::filesystem::path(argv[3])
-                                             : std::filesystem::temp_directory_path() /
-                                                   ("niklang_" + std::filesystem::path(path).stem().string() + ".exe");
+                                             : temporaryExecutable(std::filesystem::path(path).stem().string());
     if (!buildExecutable(ir, exe))
         return 1;
     if (flag == "-o")

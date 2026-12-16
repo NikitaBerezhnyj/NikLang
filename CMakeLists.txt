@@ -1,17 +1,30 @@
 cmake_minimum_required(VERSION 3.20)
-project(NikLang C CXX)
+
+file(STRINGS VERSION NIKLANG_VERSION LIMIT_COUNT 1)
+project(NikLang VERSION ${NIKLANG_VERSION} LANGUAGES C CXX)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS VERSION runtime/rt.c)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_program(CLANG clang HINTS "C:/Program Files/LLVM/bin")
+# The C runtime is compiled into the compiler binary, so a release is a single file.
+file(READ runtime/rt.c NIKLANG_RUNTIME_SOURCE)
+file(WRITE ${CMAKE_BINARY_DIR}/generated/runtime_source.inc "R\"NLRT(${NIKLANG_RUNTIME_SOURCE})NLRT\"")
 
 add_executable(niklang src/main.cpp src/lexer.cpp src/ast.cpp src/parser.cpp src/sema.cpp src/codegen.cpp
   src/toolchain.cpp)
-target_compile_definitions(niklang PRIVATE
-  NIKLANG_CLANG="${CLANG}" NIKLANG_CC="${CMAKE_C_COMPILER}" NIKLANG_RUNTIME="${CMAKE_SOURCE_DIR}/runtime/rt.c")
-target_compile_options(niklang PRIVATE -Wall -Wextra)
-target_link_options(niklang PRIVATE -static)
+target_include_directories(niklang PRIVATE ${CMAKE_BINARY_DIR}/generated)
+target_compile_definitions(niklang PRIVATE NIKLANG_VERSION="${PROJECT_VERSION}")
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(niklang PRIVATE -Wall -Wextra)
+endif()
+# Ship binaries that do not depend on a libstdc++ DLL or .so found on the user's machine.
+if(WIN32)
+  target_link_options(niklang PRIVATE -static)
+elseif(UNIX AND NOT APPLE)
+  target_link_options(niklang PRIVATE -static-libstdc++ -static-libgcc)
+endif()
 
 enable_testing()
 
@@ -20,6 +33,9 @@ function(add_golden_test name input flag expected)
     COMMAND ${CMAKE_COMMAND} -DNIKLANG=$<TARGET_FILE:niklang> -DINPUT=${input} -DFLAG=${flag}
       -DEXPECTED=${expected} -DSTDIN=${ARGN} -DSRC=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/test/run_golden.cmake)
 endfunction()
+
+add_test(NAME version COMMAND niklang --version)
+set_tests_properties(version PROPERTIES PASS_REGULAR_EXPRESSION "^niklang ${PROJECT_VERSION}")
 
 foreach(name mainTest subTest_1 subTest_2 subTest_3 subTest_4)
   add_golden_test(tokens_${name} test/${name}.nl -t test/golden/${name}.tokens)

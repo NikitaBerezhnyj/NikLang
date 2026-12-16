@@ -9,9 +9,7 @@
 namespace
 {
 
-const char *header = R"(target triple = "x86_64-w64-windows-gnu"
-
-declare void @nl_print_int(i64)
+const char *header = R"(declare void @nl_print_int(i64)
 declare void @nl_print_float(double)
 declare void @nl_print_bool(i32)
 declare void @nl_print_char(i32)

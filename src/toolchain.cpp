@@ -4,46 +4,78 @@
 #include <fstream>
 #include <iostream>
 
+#ifndef _WIN32
+#include <sys/wait.h>
+#endif
+
 namespace fs = std::filesystem;
 
 namespace
 {
 
+const char *runtimeSource =
+#include "runtime_source.inc"
+    ;
+
+#ifdef _WIN32
+const char *cCompiler = "gcc";
+// The IR carries no target triple. Windows needs the MinGW one so the object links with MinGW's gcc.
+const char *irFlags = " -Wno-override-module --target=x86_64-w64-windows-gnu";
+
 // cmd.exe drops the outer quotes of a command that starts with a quote unless the whole line is wrapped again.
 int shell(const std::string &command)
 {
-#ifdef _WIN32
     return std::system(("\"" + command + "\"").c_str());
-#else
-    return std::system(command.c_str());
-#endif
 }
+#else
+const char *cCompiler = "cc";
+const char *irFlags = " -fPIC";
+
+int shell(const std::string &command)
+{
+    int status = std::system(command.c_str());
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+}
+#endif
 
 std::string quoted(const fs::path &path)
 {
     return "\"" + path.string() + "\"";
 }
 
+std::string quoted(const std::string &text)
+{
+    return "\"" + text + "\"";
+}
+
 } // namespace
+
+fs::path temporaryExecutable(const std::string &name)
+{
+#ifdef _WIN32
+    return fs::temp_directory_path() / ("niklang_" + name + ".exe");
+#else
+    return fs::temp_directory_path() / ("niklang_" + name);
+#endif
+}
 
 bool buildExecutable(const std::string &ir, const fs::path &exe)
 {
     fs::path ll = fs::path(exe).replace_extension(".ll");
     fs::path obj = fs::path(exe).replace_extension(".o");
-    {
-        std::ofstream out(ll, std::ios::binary);
-        out << ir;
-    }
+    fs::path rt = fs::path(exe).replace_extension(".rt.c");
+    std::ofstream(ll, std::ios::binary) << ir;
+    std::ofstream(rt, std::ios::binary) << runtimeSource;
 
-    bool ok = shell(quoted(NIKLANG_CLANG) + " --target=x86_64-w64-windows-gnu -c " + quoted(ll) + " -o " +
-                    quoted(obj)) == 0 &&
-              shell(quoted(NIKLANG_CC) + " " + quoted(obj) + " " + quoted(NIKLANG_RUNTIME) + " -o " + quoted(exe)) == 0;
+    bool ok = shell(quoted(std::string("clang")) + irFlags + " -c " + quoted(ll) + " -o " + quoted(obj)) == 0 &&
+              shell(quoted(std::string(cCompiler)) + " " + quoted(obj) + " " + quoted(rt) + " -o " + quoted(exe)) == 0;
 
     std::error_code ignored;
     fs::remove(ll, ignored);
     fs::remove(obj, ignored);
+    fs::remove(rt, ignored);
     if (!ok)
-        std::cerr << "error: building the executable failed\n";
+        std::cerr << "error: building the executable failed (needs clang and a C compiler in PATH)\n";
     return ok;
 }
 

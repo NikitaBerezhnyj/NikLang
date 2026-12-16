@@ -5,6 +5,7 @@ endif()
 execute_process(COMMAND ${NIKLANG} ${INPUT} ${FLAG} WORKING_DIRECTORY ${SRC} ${stdin_args}
   OUTPUT_VARIABLE out ERROR_VARIABLE err)
 file(READ ${SRC}/${EXPECTED} expected)
+string(REPLACE "\r\n" "\n" expected "${expected}")
 string(REPLACE "\r\n" "\n" actual "${out}${err}")
 if(NOT actual STREQUAL expected)
   message(FATAL_ERROR "output differs from ${EXPECTED}:\n${actual}")
