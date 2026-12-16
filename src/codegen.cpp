@@ -23,6 +23,11 @@ declare ptr @nl_float_to_str(double)
 declare ptr @nl_bool_to_str(i32)
 declare ptr @nl_char_to_str(i32)
 declare i32 @nl_str_eq(ptr, ptr)
+declare ptr @nl_str_concat(ptr, ptr)
+declare i64 @nl_str_len(ptr)
+declare ptr @nl_substring(ptr, i64, i64)
+declare i64 @nl_index_of(ptr, ptr)
+declare ptr @nl_repeat(ptr, i64)
 
 )";
 
@@ -458,6 +463,19 @@ class Generator
     std::string val(const CharLit &n, const Expr &) { return std::to_string(static_cast<unsigned char>(n.value)); }
     std::string val(const BoolLit &n, const Expr &) { return n.value ? "true" : "false"; }
 
+    std::string val(const Template &n, const Expr &)
+    {
+        if (n.parts.empty())
+            return stringConstant("");
+        std::string result = toStr(genExpr(*n.parts[0]), n.parts[0]->type);
+        for (size_t i = 1; i < n.parts.size(); ++i)
+        {
+            std::string next = toStr(genExpr(*n.parts[i]), n.parts[i]->type);
+            result = emit("call ptr @nl_str_concat(ptr " + result + ", ptr " + next + ")");
+        }
+        return result;
+    }
+
     std::string val(const Ident &n, const Expr &)
     {
         const Var &var = lookup(n.name);
@@ -483,6 +501,8 @@ class Generator
         std::string r = genExpr(*n.rhs);
         Type lt = n.lhs->type;
         Type rt = n.rhs->type;
+        if (e.type == Type::String)
+            return emit("call ptr @nl_str_concat(ptr " + l + ", ptr " + r + ")");
         bool isCompare = e.type == Type::Bool;
         Type opType = isCompare ? (lt == rt ? lt : Type::Float) : e.type;
         l = convert(l, lt, opType);
@@ -524,7 +544,8 @@ class Generator
         if (n.op != TokenKind::Assign)
         {
             std::string old = emit(std::string("load ") + llvmType(var.type) + ", ptr " + var.ptr);
-            value = emit(arith(baseOp(n.op), var.type, old, value));
+            value = var.type == Type::String ? emit("call ptr @nl_str_concat(ptr " + old + ", ptr " + value + ")")
+                                             : emit(arith(baseOp(n.op), var.type, old, value));
         }
         line(std::string("store ") + llvmType(var.type) + " " + value + ", ptr " + var.ptr);
         return value;
@@ -551,6 +572,24 @@ class Generator
             return emit("call ptr @nl_input()");
         if (n.callee == "toInt")
             return emit("call i64 @nl_to_int(ptr " + genExpr(*n.args[0]) + ")");
+        if (n.callee == "len")
+            return emit("call i64 @nl_str_len(ptr " + genExpr(*n.args[0]) + ")");
+        if (n.callee == "substring")
+        {
+            std::string s = genExpr(*n.args[0]);
+            std::string from = genExpr(*n.args[1]);
+            return emit("call ptr @nl_substring(ptr " + s + ", i64 " + from + ", i64 " + genExpr(*n.args[2]) + ")");
+        }
+        if (n.callee == "indexOf")
+        {
+            std::string s = genExpr(*n.args[0]);
+            return emit("call i64 @nl_index_of(ptr " + s + ", ptr " + genExpr(*n.args[1]) + ")");
+        }
+        if (n.callee == "repeat")
+        {
+            std::string s = genExpr(*n.args[0]);
+            return emit("call ptr @nl_repeat(ptr " + s + ", i64 " + genExpr(*n.args[1]) + ")");
+        }
         if (n.callee == "toFloat")
             return emit("call double @nl_to_float(ptr " + genExpr(*n.args[0]) + ")");
         return genUserCall(n, e);
@@ -606,10 +645,11 @@ class Generator
         return "";
     }
 
-    std::string genToString(const Expr &arg)
+    std::string genToString(const Expr &arg) { return toStr(genExpr(arg), arg.type); }
+
+    std::string toStr(const std::string &v, Type type)
     {
-        std::string v = genExpr(arg);
-        switch (arg.type)
+        switch (type)
         {
         case Type::Int:
             return emit("call ptr @nl_int_to_str(i64 " + v + ")");

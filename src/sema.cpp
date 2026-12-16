@@ -93,6 +93,10 @@ class Analyzer
         {"input", {{}, Type::String}},
         {"toInt", {{Type::String}, Type::Int}},
         {"toFloat", {{Type::String}, Type::Float}},
+        {"len", {{Type::String}, Type::Int}},
+        {"substring", {{Type::String, Type::Int, Type::Int}, Type::String}},
+        {"indexOf", {{Type::String, Type::String}, Type::Int}},
+        {"repeat", {{Type::String, Type::Int}, Type::String}},
     };
     int loopDepth_ = 0;
     std::optional<Type> currentRet_; // set while checking a function body
@@ -285,6 +289,14 @@ class Analyzer
     Type infer(IntLit &, const Expr &) { return Type::Int; }
     Type infer(FloatLit &, const Expr &) { return Type::Float; }
     Type infer(StringLit &, const Expr &) { return Type::String; }
+
+    Type infer(Template &n, const Expr &)
+    {
+        for (ExprPtr &part : n.parts)
+            valueOf(*part);
+        return Type::String;
+    }
+
     Type infer(CharLit &, const Expr &) { return Type::Char; }
     Type infer(BoolLit &, const Expr &) { return Type::Bool; }
 
@@ -323,6 +335,8 @@ class Analyzer
         case TokenKind::Slash:
             if (numeric)
                 return arithmetic(l, r);
+            if (n.op == TokenKind::Plus && l == Type::String && r == Type::String)
+                return Type::String;
             break;
         case TokenKind::Percent:
             if (l == Type::Int && r == Type::Int)
@@ -362,6 +376,9 @@ class Analyzer
         {
             if (!assignable(*target, value))
                 error(e, "cannot assign " + quote(value) + " to '" + n.target + "' of type " + quote(*target));
+        }
+        else if (n.op == TokenKind::PlusAssign && *target == Type::String && value == Type::String)
+        {
         }
         else if (!isNumeric(*target) || !isNumeric(value) || !assignable(*target, arithmetic(*target, value)))
         {

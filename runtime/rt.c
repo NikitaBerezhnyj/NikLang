@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,18 +16,36 @@ __attribute__((constructor)) static void use_utf8_console(void)
 }
 #endif
 
+static void panic(const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    fputs("runtime error: ", stderr);
+    vfprintf(stderr, format, args);
+    fputc('\n', stderr);
+    exit(1);
+}
+
+// All heap values come from here and are never freed in this version.
+static void *nl_alloc(size_t size)
+{
+    void *memory = malloc(size);
+    if (!memory)
+        panic("out of memory");
+    return memory;
+}
+
 static char *copy_string(const char *text)
 {
     size_t size = strlen(text) + 1;
-    char *result = malloc(size);
+    char *result = nl_alloc(size);
     memcpy(result, text, size);
     return result;
 }
 
 static void fail(const char *what, const char *text)
 {
-    fprintf(stderr, "runtime error: %s '%s'\n", what, text);
-    exit(1);
+    panic("%s '%s'", what, text);
 }
 
 void nl_print_int(int64_t value)
@@ -116,4 +135,48 @@ char *nl_char_to_str(int value)
 int nl_str_eq(const char *a, const char *b)
 {
     return strcmp(a, b) == 0;
+}
+
+char *nl_str_concat(const char *a, const char *b)
+{
+    size_t la = strlen(a), lb = strlen(b);
+    char *result = nl_alloc(la + lb + 1);
+    memcpy(result, a, la);
+    memcpy(result + la, b, lb + 1);
+    return result;
+}
+
+int64_t nl_str_len(const char *text)
+{
+    return (int64_t)strlen(text);
+}
+
+char *nl_substring(const char *text, int64_t start, int64_t count)
+{
+    int64_t length = (int64_t)strlen(text);
+    if (start < 0 || count < 0 || start > length || count > length - start)
+        panic("substring out of range: start %lld, count %lld, length %lld", (long long)start, (long long)count,
+              (long long)length);
+    char *result = nl_alloc((size_t)count + 1);
+    memcpy(result, text + start, (size_t)count);
+    result[count] = '\0';
+    return result;
+}
+
+int64_t nl_index_of(const char *text, const char *needle)
+{
+    const char *found = strstr(text, needle);
+    return found ? (int64_t)(found - text) : -1;
+}
+
+char *nl_repeat(const char *text, int64_t times)
+{
+    if (times < 0)
+        panic("repeat count must not be negative, got %lld", (long long)times);
+    size_t length = strlen(text);
+    char *result = nl_alloc(length * (size_t)times + 1);
+    for (int64_t i = 0; i < times; ++i)
+        memcpy(result + length * (size_t)i, text, length);
+    result[length * (size_t)times] = '\0';
+    return result;
 }

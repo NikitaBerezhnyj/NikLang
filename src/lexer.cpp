@@ -59,6 +59,8 @@ class Lexer
                 break;
             scanToken();
         }
+        if (!interpolationDepth_.empty())
+            emit(TokenKind::Error, "unterminated template interpolation", line_, col_);
         emit(TokenKind::Eof, "", line_, col_);
         return std::move(out_);
     }
@@ -69,6 +71,8 @@ class Lexer
     int line_ = 1;
     int col_ = 1;
     std::vector<Token> out_;
+    // One entry per open ${ }: how many plain { } are open inside it, so the matching } is recognised.
+    std::vector<int> interpolationDepth_;
 
     char peek(size_t offset = 0) const { return pos_ + offset < src_.size() ? src_[pos_ + offset] : '\0'; }
 
@@ -134,6 +138,34 @@ class Lexer
     void scanToken()
     {
         char c = peek();
+        if (c == '`')
+        {
+            int line = line_, col = col_;
+            advance();
+            emit(TokenKind::TemplateStart, "`", line, col);
+            scanTemplateText();
+            return;
+        }
+        if (!interpolationDepth_.empty() && (c == '{' || c == '}'))
+        {
+            if (c == '{')
+            {
+                ++interpolationDepth_.back();
+            }
+            else if (interpolationDepth_.back() == 0)
+            {
+                int line = line_, col = col_;
+                advance();
+                interpolationDepth_.pop_back();
+                emit(TokenKind::TemplateExprEnd, "}", line, col);
+                scanTemplateText();
+                return;
+            }
+            else
+            {
+                --interpolationDepth_.back();
+            }
+        }
         if (isIdentStart(c))
         {
             scanWord();
@@ -181,6 +213,72 @@ class Lexer
                 advance();
         }
         emit(isFloat ? TokenKind::FloatLiteral : TokenKind::IntLiteral, src_.substr(start, pos_ - start), line, col);
+    }
+
+    // Reads template text up to the closing backtick or the next ${, then emits that delimiter.
+    void scanTemplateText()
+    {
+        int line = line_, col = col_;
+        std::string text;
+        std::string error;
+        for (;;)
+        {
+            if (pos_ >= src_.size())
+            {
+                emit(TokenKind::Error, "unterminated template literal", line, col);
+                interpolationDepth_.clear();
+                return;
+            }
+            char c = peek();
+            if (c == '`' || (c == '$' && peek(1) == '{'))
+                break;
+            advance();
+            if (c != '\\')
+            {
+                text += c;
+                continue;
+            }
+            switch (char e = advance())
+            {
+            case 'n':
+                text += '\n';
+                break;
+            case 't':
+                text += '\t';
+                break;
+            case 'r':
+                text += '\r';
+                break;
+            case '0':
+                text += '\0';
+                break;
+            case '\\':
+            case '`':
+            case '$':
+                text += e;
+                break;
+            default:
+                error = std::string("unknown escape '\\") + e + "'";
+            }
+        }
+        if (!error.empty())
+            emit(TokenKind::Error, error, line, col);
+        else if (!text.empty())
+            emit(TokenKind::TemplateText, text, line, col);
+
+        int endLine = line_, endCol = col_;
+        if (peek() == '`')
+        {
+            advance();
+            emit(TokenKind::TemplateEnd, "`", endLine, endCol);
+        }
+        else
+        {
+            advance();
+            advance();
+            emit(TokenKind::TemplateExprStart, "${", endLine, endCol);
+            interpolationDepth_.push_back(0);
+        }
     }
 
     void scanQuoted(char quote, TokenKind kind)

@@ -72,6 +72,13 @@ std::string str(const IncDec &n)
 {
     return "(" + n.target + std::string(operatorText(n.op)) + ")";
 }
+std::string str(const Template &n)
+{
+    std::string s = "(template";
+    for (const ExprPtr &part : n.parts)
+        s += " " + str(*part);
+    return s + ")";
+}
 std::string str(const Call &n)
 {
     std::string s = "(call " + n.callee;

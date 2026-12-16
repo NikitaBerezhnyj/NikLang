@@ -70,6 +70,11 @@ struct IncDec
     TokenKind op;
     std::string target;
 };
+// `text ${expr} text`: the parts are joined as strings; text parts are StringLit nodes.
+struct Template
+{
+    std::vector<ExprPtr> parts;
+};
 struct Call
 {
     std::string callee;
@@ -78,7 +83,8 @@ struct Call
 
 struct Expr
 {
-    std::variant<IntLit, FloatLit, StringLit, CharLit, BoolLit, Ident, Unary, Binary, Assign, IncDec, Call> node;
+    std::variant<IntLit, FloatLit, StringLit, CharLit, BoolLit, Ident, Unary, Binary, Assign, IncDec, Template, Call>
+        node;
     int line;
     int col;
     Type type = Type::Error; // filled in by sema

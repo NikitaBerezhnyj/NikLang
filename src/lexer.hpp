@@ -15,6 +15,7 @@
     X(Assign) X(PlusAssign) X(MinusAssign) X(StarAssign) X(SlashAssign)             \
     X(PlusPlus) X(MinusMinus)                                                       \
     X(Eq) X(NotEq) X(Lt) X(Gt) X(Le) X(Ge) X(AndAnd) X(OrOr) X(Bang)                \
+    X(TemplateStart) X(TemplateText) X(TemplateExprStart) X(TemplateExprEnd) X(TemplateEnd) \
     X(Eof) X(Error)
 // clang-format on
 

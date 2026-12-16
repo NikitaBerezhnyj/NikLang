@@ -430,6 +430,31 @@ class Parser
         }
     }
 
+    ExprPtr parseTemplate()
+    {
+        const Token &start = advance();
+        Template node;
+        while (!check(TokenKind::TemplateEnd))
+        {
+            const Token &token = peek();
+            if (match(TokenKind::TemplateText))
+            {
+                node.parts.push_back(makeExpr(token, StringLit{token.text}));
+            }
+            else if (match(TokenKind::TemplateExprStart))
+            {
+                node.parts.push_back(parseExpression());
+                expect(TokenKind::TemplateExprEnd, "'}'");
+            }
+            else
+            {
+                fail(token, "unexpected " + describe(token) + " in a template literal");
+            }
+        }
+        advance();
+        return makeExpr(start, std::move(node));
+    }
+
     ExprPtr parsePrimary()
     {
         const Token &token = peek();
@@ -451,6 +476,8 @@ class Parser
         case TokenKind::StringLiteral:
             advance();
             return makeExpr(token, StringLit{token.text});
+        case TokenKind::TemplateStart:
+            return parseTemplate();
         case TokenKind::CharLiteral:
             advance();
             return makeExpr(token, CharLit{token.text[0]});
