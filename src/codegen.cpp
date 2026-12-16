@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <set>
 #include <sstream>
 #include <unordered_map>
 #include <unordered_set>
@@ -258,7 +259,10 @@ class Generator
             for (const StmtPtr &item : mod.program.items)
             {
                 if (auto *cls = std::get_if<ClassDecl>(&item->node))
-                    classes_[mod.prefix + cls->name] = {cls, static_cast<int>(classes_.size())};
+                {
+                    classes_[mod.prefix + cls->name] = {cls, static_cast<int>(classesByTag_.size())};
+                    classesByTag_.push_back(mod.prefix + cls->name);
+                }
                 else if (auto *func = std::get_if<FuncDecl>(&item->node))
                     functions_by_symbol_[mod.prefix + func->name] = func;
             }
@@ -281,7 +285,7 @@ class Generator
             mainFn.body += "propagate:\n  call void @nl_uncaught()\n  ret i32 1\n";
 
         std::ostringstream out;
-        out << header << strings_ << "\n" << globals_ << "\n" << functions_;
+        out << header << strings_ << "\n" << globals_ << "\n" << functions_ << dispatchTables();
         out << "define i32 @main() {\nentry:\n" << mainFn.allocas << globalInit_ << mainFn.body << "}\n";
         return out.str();
     }
@@ -299,6 +303,10 @@ class Generator
         int tag;
     };
     std::unordered_map<std::string, ClassInfo> classes_;
+    std::vector<std::string> classesByTag_;
+    std::set<std::pair<std::string, std::string>>
+        dispatched_;           // (declaring class or interface, method) called virtually
+    std::string currentClass_; // program-wide name while its methods are generated
     std::vector<Loop> loops_;
     std::vector<std::string> handlers_; // labels of the active catch / finally-unwind blocks, innermost last
     std::vector<FinallyFrame> finallies_;
@@ -708,7 +716,10 @@ class Generator
 
     void stmt(const ClassDecl &n)
     {
+        if (n.isInterface)
+            return;
         Type self = Type::classType(prefix_ + n.name);
+        currentClass_ = self.name;
         for (const FuncDecl &ctor : n.constructors)
             genFunction(ctor, prefix_ + n.name + ".constructor", &self);
         for (const FuncDecl &method : n.methods)
@@ -773,13 +784,73 @@ class Generator
     std::string val(const NullLit &, const Expr &) { return "null"; }
 
     // Every field takes an 8-byte slot after the type tag in slot 0.
+    // The fields of the base class come first, so a derived object can be used wherever its base is expected.
+    std::vector<const Param *> allFields(const std::string &className) const
+    {
+        const ClassDecl &decl = *classes_.at(className).decl;
+        std::vector<const Param *> fields;
+        if (!decl.base.empty())
+            fields = allFields(decl.base);
+        for (const Param &field : decl.fields)
+            fields.push_back(&field);
+        return fields;
+    }
+
     int fieldOffset(const std::string &className, const std::string &field) const
     {
-        const auto &fields = classes_.at(className).decl->fields;
+        std::vector<const Param *> fields = allFields(className);
         for (size_t i = 0; i < fields.size(); ++i)
-            if (fields[i].name == field)
+            if (fields[i]->name == field)
                 return static_cast<int>(8 * (i + 1));
         return 0;
+    }
+
+    struct MethodRef
+    {
+        std::string owner;
+        const FuncDecl *decl = nullptr;
+    };
+
+    MethodRef findMethod(const std::string &className, const std::string &name) const
+    {
+        for (std::string owner = className; !owner.empty(); owner = classes_.at(owner).decl->base)
+            for (const FuncDecl &method : classes_.at(owner).decl->methods)
+                if (method.name == name)
+                    return {owner, &method};
+        return {};
+    }
+
+    bool isSubtype(const std::string &sub, const std::string &sup) const
+    {
+        for (std::string name = sub; !name.empty(); name = classes_.at(name).decl->base)
+        {
+            if (name == sup)
+                return true;
+            for (const std::string &implemented : classes_.at(name).decl->interfaces)
+                if (implemented == sup)
+                    return true;
+        }
+        return false;
+    }
+
+    // One table per overridable method, indexed by the type tag stored in every object.
+    std::string dispatchTables() const
+    {
+        std::string out;
+        for (const auto &[root, name] : dispatched_)
+        {
+            out += "@nl.dt." + root + "." + name + " = private constant [" + std::to_string(classesByTag_.size()) +
+                   " x ptr] [";
+            for (size_t tag = 0; tag < classesByTag_.size(); ++tag)
+            {
+                const std::string &cls = classesByTag_[tag];
+                MethodRef impl = isSubtype(cls, root) ? findMethod(cls, name) : MethodRef{};
+                bool callable = impl.decl && !impl.decl->isAbstract;
+                out += std::string(tag ? ", " : "") + "ptr " + (callable ? "@nl." + impl.owner + "." + name : "null");
+            }
+            out += "]\n";
+        }
+        return out;
     }
 
     void checkObject(const std::string &object)
@@ -809,16 +880,16 @@ class Generator
     // A zeroed object whose string and aggregate fields, except those in `given`, hold empty values.
     std::string newObject(const std::string &className, const std::unordered_set<std::string> &given)
     {
-        const ClassInfo &info = classes_.at(className);
-        std::string object = emit("call ptr @nl_object_new(i64 " + std::to_string(8 * (info.decl->fields.size() + 1)) +
-                                  ", i64 " + std::to_string(info.tag) + ")");
-        for (const Param &field : info.decl->fields)
+        std::vector<const Param *> fields = allFields(className);
+        std::string object = emit("call ptr @nl_object_new(i64 " + std::to_string(8 * (fields.size() + 1)) + ", i64 " +
+                                  std::to_string(classes_.at(className).tag) + ")");
+        for (const Param *field : fields)
         {
-            if (given.count(field.name) || (field.type.kind != TypeKind::String && !isAggregate(field.type)))
+            if (given.count(field->name) || (field->type.kind != TypeKind::String && !isAggregate(field->type)))
                 continue;
-            std::string value = zero(field.type);
-            std::string ptr =
-                emit("getelementptr i8, ptr " + object + ", i64 " + std::to_string(fieldOffset(className, field.name)));
+            std::string value = zero(field->type);
+            std::string ptr = emit("getelementptr i8, ptr " + object + ", i64 " +
+                                   std::to_string(fieldOffset(className, field->name)));
             line(std::string("store ptr ") + value + ", ptr " + ptr);
         }
         return object;
@@ -842,7 +913,7 @@ class Generator
 
     std::string val(const ClassLit &n, const Expr &)
     {
-        const ClassInfo &info = classes_.at(n.name);
+        std::vector<const Param *> fields = allFields(n.name);
         std::unordered_set<std::string> given;
         for (const FieldInit &init : n.fields)
             given.insert(init.name);
@@ -850,9 +921,9 @@ class Generator
         for (const FieldInit &init : n.fields)
         {
             const Param *field = nullptr;
-            for (const Param &candidate : info.decl->fields)
-                if (candidate.name == init.name)
-                    field = &candidate;
+            for (const Param *candidate : fields)
+                if (candidate->name == init.name)
+                    field = candidate;
             std::string value = convert(genExpr(*init.value), init.value->type, field->type);
             std::string ptr =
                 emit("getelementptr i8, ptr " + object + ", i64 " + std::to_string(fieldOffset(n.name, init.name)));
@@ -861,13 +932,24 @@ class Generator
         return object;
     }
 
+    std::string val(const SuperCall &n, const Expr &)
+    {
+        const std::string &base = classes_.at(currentClass_).decl->base;
+        const FuncDecl &ctor = classes_.at(base).decl->constructors[0];
+        std::string args = "ptr " + emit("load ptr, ptr " + lookup("this").ptr);
+        for (size_t i = 0; i < n.args.size(); ++i)
+            args += std::string(", ") + llvmType(ctor.params[i].type) + " " +
+                    convert(genExpr(*n.args[i]), n.args[i]->type, ctor.params[i].type);
+        line("call void @nl." + base + ".constructor(" + args + ")");
+        checkError();
+        return "";
+    }
+
     std::string genMethodCall(const Call &n, const Expr &e)
     {
         const std::string &className = n.args[0]->type.name;
-        const FuncDecl *method = nullptr;
-        for (const FuncDecl &candidate : classes_.at(className).decl->methods)
-            if (candidate.name == n.callee)
-                method = &candidate;
+        MethodRef found = findMethod(n.isSuper ? n.symbol : className, n.callee);
+        const FuncDecl *method = found.decl;
         std::string receiver = genExpr(*n.args[0]);
         checkObject(receiver);
         std::string args = "ptr " + receiver;
@@ -877,8 +959,20 @@ class Generator
             args += std::string(", ") + llvmType(paramType) + " " +
                     convert(genExpr(*n.args[i]), n.args[i]->type, paramType);
         }
-        std::string call =
-            std::string("call ") + llvmType(e.type) + " @nl." + className + "." + n.callee + "(" + args + ")";
+        std::string target = "@nl." + found.owner + "." + n.callee;
+        if (!n.isSuper && method->access != Access::Private)
+        {
+            // The method that runs depends on the object's class, which the tag in slot 0 identifies.
+            std::string root = found.owner;
+            for (std::string up = classes_.at(root).decl->base; !up.empty(); up = classes_.at(up).decl->base)
+                if (findMethod(up, n.callee).owner == up)
+                    root = up;
+            dispatched_.insert({root, n.callee});
+            std::string tag = emit("load i64, ptr " + receiver);
+            std::string slot = emit("getelementptr ptr, ptr @nl.dt." + root + "." + n.callee + ", i64 " + tag);
+            target = emit("load ptr, ptr " + slot);
+        }
+        std::string call = std::string("call ") + llvmType(e.type) + " " + target + "(" + args + ")";
         if (e.type == Type::Void)
         {
             line(call);

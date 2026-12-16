@@ -170,6 +170,7 @@ class Parser
             case TokenKind::KwThrow:
             case TokenKind::KwConst:
             case TokenKind::KwClass:
+            case TokenKind::KwInterface:
             case TokenKind::KwImport:
             case TokenKind::KwExport:
             case TokenKind::KwExtern:
@@ -301,14 +302,15 @@ class Parser
         StmtPtr item;
         if (check(TokenKind::KwFunc))
             item = parseFunc();
-        else if (check(TokenKind::KwClass))
+        else if (check(TokenKind::KwClass) || check(TokenKind::KwInterface))
             item = parseClass();
         else if (check(TokenKind::KwExtern))
             item = parseExtern();
         else if (check(TokenKind::KwConst))
             item = parseStatement();
         else
-            fail(peek(), "expected 'func', 'class', 'const' or 'extern' after 'export' but found " + describe(peek()));
+            fail(peek(), "expected 'func', 'class', 'interface', 'const' or 'extern' after 'export' but found " +
+                             describe(peek()));
         std::visit(
             [](auto &node)
             {
@@ -326,6 +328,7 @@ class Parser
         case TokenKind::KwFunc:
             return parseFunc();
         case TokenKind::KwClass:
+        case TokenKind::KwInterface:
             return parseClass();
         case TokenKind::KwImport:
             return parseImport();
@@ -342,10 +345,31 @@ class Parser
     {
         const Token &keyword = advance();
         ClassDecl node;
-        node.name = expect(TokenKind::Identifier, "a class name").text;
+        node.isInterface = keyword.kind == TokenKind::KwInterface;
+        node.name = expect(TokenKind::Identifier, node.isInterface ? "an interface name" : "a class name").text;
+        if (!node.isInterface && match(TokenKind::KwExtends))
+            node.base = expect(TokenKind::Identifier, "a base class name").text;
+        if (!node.isInterface && match(TokenKind::KwImplements))
+        {
+            do
+            {
+                node.interfaces.push_back(expect(TokenKind::Identifier, "an interface name").text);
+            } while (match(TokenKind::Comma));
+        }
         expect(TokenKind::LBrace, "'{'");
         while (!check(TokenKind::RBrace) && !check(TokenKind::Eof))
         {
+            if (node.isInterface)
+            {
+                expect(TokenKind::KwFunc, "'func'");
+                FuncDecl method;
+                method.name = expect(TokenKind::Identifier, "a method name").text;
+                method.access = Access::Public;
+                method.isAbstract = true;
+                parseSignatureAndBody(method);
+                node.methods.push_back(std::move(method));
+                continue;
+            }
             Access access = Access::Private;
             if (match(TokenKind::KwPublic))
                 access = Access::Public;
@@ -353,12 +377,16 @@ class Parser
                 access = Access::Protected;
             else
                 match(TokenKind::KwPrivate);
+            bool isOverride = match(TokenKind::KwOverride);
             if (match(TokenKind::KwFunc))
             {
                 node.methods.push_back(parseFuncRest());
                 node.methods.back().access = access;
+                node.methods.back().isOverride = isOverride;
                 continue;
             }
+            if (isOverride)
+                fail(peek(), "'override' must be followed by 'func'");
             if (match(TokenKind::KwConstructor))
             {
                 FuncDecl ctor;
@@ -400,7 +428,7 @@ class Parser
         expect(TokenKind::RParen, "')'");
         if (!isConstructor && match(TokenKind::Arrow))
             func.ret = match(TokenKind::TypeVoid) ? Type::Void : parseType();
-        if (func.isExtern)
+        if (func.isExtern || func.isAbstract)
             expect(TokenKind::Semicolon, "';'");
         else
             func.body = parseBlock();
@@ -479,7 +507,8 @@ class Parser
         case TokenKind::KwFunc:
             fail(token, "functions can only be declared at the top level");
         case TokenKind::KwClass:
-            fail(token, "classes can only be declared at the top level");
+        case TokenKind::KwInterface:
+            fail(token, "classes and interfaces can only be declared at the top level");
         case TokenKind::KwImport:
         case TokenKind::KwExport:
         case TokenKind::KwExtern:
@@ -642,7 +671,7 @@ class Parser
                 if (!callee)
                     fail(token, "only a function name can be called");
                 advance();
-                Call call{callee->name, {}, false, ""};
+                Call call{callee->name, {}, false, false, ""};
                 if (!check(TokenKind::RParen))
                 {
                     do
@@ -663,7 +692,7 @@ class Parser
                     expr = makeExpr(line, col, Member{std::move(expr), name.text});
                     continue;
                 }
-                Call call{name.text, {}, true, ""};
+                Call call{name.text, {}, true, false, ""};
                 call.args.push_back(std::move(expr));
                 if (!check(TokenKind::RParen))
                 {
@@ -797,6 +826,37 @@ class Parser
         case TokenKind::KwNull:
             advance();
             return makeExpr(token, NullLit{});
+        case TokenKind::KwSuper:
+        {
+            advance();
+            if (match(TokenKind::Dot))
+            {
+                const Token &name = expect(TokenKind::Identifier, "a method name");
+                Call call{name.text, {}, true, true, ""};
+                call.args.push_back(makeExpr(token, Ident{"this", ""}));
+                expect(TokenKind::LParen, "'('");
+                if (!check(TokenKind::RParen))
+                {
+                    do
+                    {
+                        call.args.push_back(parseExpression());
+                    } while (match(TokenKind::Comma));
+                }
+                expect(TokenKind::RParen, "')'");
+                return makeExpr(token, std::move(call));
+            }
+            SuperCall node;
+            expect(TokenKind::LParen, "'(' or '.' after 'super'");
+            if (!check(TokenKind::RParen))
+            {
+                do
+                {
+                    node.args.push_back(parseExpression());
+                } while (match(TokenKind::Comma));
+            }
+            expect(TokenKind::RParen, "')'");
+            return makeExpr(token, std::move(node));
+        }
         case TokenKind::KwNew:
         {
             advance();

@@ -133,6 +133,10 @@ struct ClassLit // Point { x: 1, y: 2 }
     std::string name;
     std::vector<FieldInit> fields;
 };
+struct SuperCall // super(1, 2) inside a constructor: runs the constructor of the base class
+{
+    std::vector<ExprPtr> args;
+};
 struct New // new Point(1, 2)
 {
     std::string name;
@@ -144,13 +148,14 @@ struct Call
     std::string callee;
     std::vector<ExprPtr> args;
     bool method = false;
-    std::string symbol; // set by sema for a user function: its program-wide name
+    bool isSuper = false; // super.name(...): the receiver is `this`, the base class method is called directly
+    std::string symbol;   // set by sema for a user function: its program-wide name; for super calls, the class
 };
 
 struct Expr
 {
     std::variant<IntLit, FloatLit, StringLit, CharLit, BoolLit, Ident, Unary, Binary, Assign, IncDec, Template,
-                 ArrayLit, Index, NullLit, Member, ClassLit, New, Call>
+                 ArrayLit, Index, NullLit, Member, ClassLit, New, SuperCall, Call>
         node;
     int line;
     int col;
@@ -240,6 +245,8 @@ struct FuncDecl
     bool exported = false;
     bool isExtern = false;           // a C function declared without a body
     Access access = Access::Private; // methods only
+    bool isOverride = false;
+    bool isAbstract = false; // an interface method: a signature without a body
 };
 
 struct ClassDecl
@@ -247,7 +254,10 @@ struct ClassDecl
     std::string name;
     std::vector<Param> fields;
     std::vector<FuncDecl> methods;
-    std::vector<FuncDecl> constructors; // at most one is allowed, sema reports a second
+    std::vector<FuncDecl> constructors;  // at most one is allowed, sema reports a second
+    std::string base;                    // `extends`, program-wide after sema
+    std::vector<std::string> interfaces; // `implements`, program-wide after sema
+    bool isInterface = false;
     bool exported = false;
 };
 struct ImportDecl

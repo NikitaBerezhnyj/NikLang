@@ -157,6 +157,13 @@ std::string str(const New &n)
         s += " " + str(*arg);
     return s + ")";
 }
+std::string str(const SuperCall &n)
+{
+    std::string s = "(super";
+    for (const ExprPtr &arg : n.args)
+        s += " " + str(*arg);
+    return s + ")";
+}
 std::string str(const Index &n)
 {
     return "(index " + str(*n.base) + " " + str(*n.index) + ")";
@@ -170,7 +177,7 @@ std::string str(const Template &n)
 }
 std::string str(const Call &n)
 {
-    std::string s = (n.method ? "(method " : "(call ") + n.callee;
+    std::string s = (n.isSuper ? "(super-method " : n.method ? "(method " : "(call ") + n.callee;
     for (const ExprPtr &arg : n.args)
         s += " " + str(*arg);
     return s + ")";
@@ -281,7 +288,12 @@ class Printer
     }
     void print(const ClassDecl &n, int d)
     {
-        line(d) << (n.exported ? "export " : "") << "class " << n.name << '\n';
+        line(d) << (n.exported ? "export " : "") << (n.isInterface ? "interface " : "class ") << n.name;
+        if (!n.base.empty())
+            out_ << " extends " << n.base;
+        for (size_t i = 0; i < n.interfaces.size(); ++i)
+            out_ << (i ? ", " : " implements ") << n.interfaces[i];
+        out_ << '\n';
         for (const Param &field : n.fields)
             line(d + 1) << "field " << accessName(field.access) << ' ' << typeName(field.type) << ' ' << field.name
                         << '\n';
@@ -292,7 +304,8 @@ class Printer
     }
     void print(const FuncDecl &n, int d)
     {
-        line(d) << (n.exported ? "export " : "") << (n.isExtern ? "extern " : "") << "func " << n.name << '(';
+        line(d) << (n.exported ? "export " : "") << (n.isExtern ? "extern " : "") << (n.isOverride ? "override " : "")
+                << "func " << n.name << '(';
         for (size_t i = 0; i < n.params.size(); ++i)
             out_ << (i ? ", " : "") << typeName(n.params[i].type) << ' ' << n.params[i].name;
         out_ << ") -> " << typeName(n.ret) << '\n';

@@ -40,6 +40,10 @@ struct ClassInfo
     std::unordered_map<std::string, std::vector<Type>> methodParams;
     std::unordered_map<std::string, Type> methodReturns;
     std::unordered_map<std::string, Access> methodAccess;
+    std::vector<std::string> methodOrder;
+    std::string base;                    // program-wide name of the class it extends, or empty
+    std::vector<std::string> interfaces; // program-wide names
+    bool isInterface = false;
     bool hasConstructor = false;
     std::vector<Type> constructorParams;
     Access constructorAccess = Access::Private;
@@ -62,7 +66,7 @@ bool isScalar(const Type &t)
     return t.kind != TypeKind::Array && t.kind != TypeKind::List;
 }
 
-bool assignable(Type to, Type from)
+bool basicAssignable(Type to, Type from)
 {
     return to == from || (to == Type::Float && from == Type::Int) ||
            (to.kind == TypeKind::Class && from.kind == TypeKind::Null);
@@ -175,8 +179,9 @@ class Analyzer
     };
     int loopDepth_ = 0;
     int finallyDepth_ = 0;
-    std::optional<Type> currentRet_; // set while checking a function body
-    std::string currentClass_;       // program-wide name of the class whose method is being checked, or empty
+    std::optional<Type> currentRet_;     // set while checking a function body
+    const Expr *allowedSuper_ = nullptr; // the super(...) call that opens the constructor being checked
+    std::string currentClass_;           // program-wide name of the class whose method is being checked, or empty
 
     template <class Node> void error(const Node &at, std::string message)
     {
@@ -286,11 +291,76 @@ class Analyzer
                 declareFunction(*func, *item);
         }
         for (StmtPtr &item : mod.program.items)
+            if (auto *cls = std::get_if<ClassDecl>(&item->node); cls && accepted_.count(cls))
+                breakCycles(*cls, *item);
+        for (StmtPtr &item : mod.program.items)
+            if (auto *cls = std::get_if<ClassDecl>(&item->node); cls && accepted_.count(cls))
+                checkHierarchy(*cls, *item);
+        for (StmtPtr &item : mod.program.items)
             checkStmt(*item);
         for (StmtPtr &item : mod.program.items)
             if (auto *var = std::get_if<VarDecl>(&item->node); var && var->exported)
                 if (const Symbol *symbol = findSymbol(var->name))
                     exports_[module_][var->name] = {Export::Kind::Const, prefix_ + var->name, symbol->type};
+    }
+
+    bool assignable(const Type &to, const Type &from) const
+    {
+        return basicAssignable(to, from) ||
+               (to.kind == TypeKind::Class && from.kind == TypeKind::Class && isSubtype(from.name, to.name));
+    }
+
+    // A class is a subtype of itself, of every class it extends and of every interface any of them implements.
+    bool isSubtype(const std::string &sub, const std::string &sup) const
+    {
+        for (std::string name = sub; !name.empty();)
+        {
+            if (name == sup)
+                return true;
+            auto it = classes_.find(name);
+            if (it == classes_.end())
+                return false;
+            for (const std::string &implemented : it->second.interfaces)
+                if (implemented == sup)
+                    return true;
+            name = it->second.base;
+        }
+        return false;
+    }
+
+    struct FieldRef
+    {
+        const Param *field = nullptr;
+        std::string owner;
+    };
+
+    FieldRef findField(const std::string &className, const std::string &name) const
+    {
+        for (std::string owner = className; !owner.empty(); owner = classes_.at(owner).base)
+            for (const Param &field : classes_.at(owner).fields)
+                if (field.name == name)
+                    return {&field, owner};
+        return {};
+    }
+
+    struct MethodRef
+    {
+        const ClassInfo *info = nullptr;
+        std::string owner;
+    };
+
+    MethodRef findMethod(const std::string &className, const std::string &name) const
+    {
+        for (std::string owner = className; !owner.empty(); owner = classes_.at(owner).base)
+            if (classes_.at(owner).methodReturns.count(name))
+                return {&classes_.at(owner), owner};
+        return {};
+    }
+
+    bool sameSignature(const ClassInfo &a, const ClassInfo &b, const std::string &method) const
+    {
+        return a.methodParams.at(method) == b.methodParams.at(method) &&
+               a.methodReturns.at(method) == b.methodReturns.at(method);
     }
 
     void bindImport(const ImportDecl &import, const Stmt &at)
@@ -329,10 +399,103 @@ class Analyzer
             return;
         }
         visibleClasses_[cls.name] = prefix_ + cls.name;
-        classes_[prefix_ + cls.name];
+        classes_[prefix_ + cls.name].isInterface = cls.isInterface;
         accepted_.insert(&cls);
         if (cls.exported)
             exports_[module_][cls.name] = {Export::Kind::Class, prefix_ + cls.name};
+    }
+
+    // Cuts a class off from its base when following the bases leads back to it, so later walks always end.
+    void breakCycles(ClassDecl &cls, const Stmt &at)
+    {
+        std::unordered_set<std::string> seen;
+        for (std::string name = prefix_ + cls.name; !name.empty(); name = classes_.at(name).base)
+            if (!seen.insert(name).second)
+            {
+                error(at, "class '" + cls.name + "' extends itself, directly or through its base classes");
+                classes_.at(prefix_ + cls.name).base.clear();
+                cls.base.clear();
+                return;
+            }
+    }
+
+    void checkHierarchy(ClassDecl &cls, const Stmt &at)
+    {
+        const std::string self = prefix_ + cls.name;
+        ClassInfo &info = classes_.at(self);
+        if (!info.base.empty() && classes_.at(info.base).isInterface)
+        {
+            error(at, "'" + shortName(info.base) + "' is an interface, write 'implements' instead of 'extends'");
+            info.base.clear();
+            cls.base.clear();
+        }
+        for (auto it = info.interfaces.begin(); it != info.interfaces.end();)
+        {
+            if (classes_.at(*it).isInterface)
+                ++it;
+            else
+            {
+                error(at, "'" + shortName(*it) + "' is a class, write 'extends' instead of 'implements'");
+                it = info.interfaces.erase(it);
+            }
+        }
+        cls.interfaces = info.interfaces;
+        if (cls.isInterface)
+        {
+            if (!cls.constructors.empty())
+                error(at, "an interface cannot have a constructor");
+            return;
+        }
+        const ClassInfo *base = info.base.empty() ? nullptr : &classes_.at(info.base);
+        for (const Param &field : info.fields)
+            if (base && findField(info.base, field.name).field)
+                error(at, "field '" + field.name + "' is already declared in '" + shortName(info.base) + "'");
+        if (base && base->hasConstructor && cls.constructors.empty())
+            error(at, "class '" + cls.name + "' needs a constructor that calls super(...), because '" +
+                          shortName(info.base) + "' has one");
+        for (const FuncDecl &method : cls.methods)
+        {
+            MethodRef inherited = base ? findMethod(info.base, method.name) : MethodRef{};
+            if (base && findField(info.base, method.name).field)
+                error(at, "'" + method.name + "' is both a field and a method of '" + cls.name + "'");
+            if (!inherited.info)
+            {
+                if (method.isOverride)
+                    error(at,
+                          "'" + method.name + "' is marked override but no base class of '" + cls.name + "' has it");
+                continue;
+            }
+            Access parent = inherited.info->methodAccess.at(method.name);
+            if (!method.isOverride)
+                error(at, "'" + method.name + "' already exists in '" + shortName(inherited.owner) +
+                              "', write 'override' to replace it");
+            else if (parent == Access::Private)
+                error(at, "'" + method.name + "' is private in '" + shortName(inherited.owner) +
+                              "' and cannot be overridden");
+            else if (!sameSignature(info, *inherited.info, method.name))
+                error(at, "'" + method.name + "' must keep the parameters and result type it has in '" +
+                              shortName(inherited.owner) + "'");
+            else if (method.access < parent)
+                error(at, "'" + method.name + "' cannot be less visible than it is in '" + shortName(inherited.owner) +
+                              "'");
+        }
+        for (const std::string &name : info.interfaces)
+        {
+            const ClassInfo &iface = classes_.at(name);
+            for (const std::string &method : iface.methodOrder)
+            {
+                MethodRef impl = findMethod(self, method);
+                if (!impl.info)
+                    error(at,
+                          "class '" + cls.name + "' does not implement '" + method + "' of '" + shortName(name) + "'");
+                else if (!sameSignature(*impl.info, iface, method))
+                    error(at,
+                          "'" + method + "' in '" + cls.name + "' does not match the one in '" + shortName(name) + "'");
+                else if (impl.info->methodAccess.at(method) != Access::Public)
+                    error(at, "'" + method + "' in '" + cls.name + "' must be public to implement '" + shortName(name) +
+                                  "'");
+            }
+        }
     }
 
     // Fields and method signatures are registered before any body is checked, so classes can refer to each other.
@@ -341,6 +504,28 @@ class Analyzer
         if (!accepted_.count(&cls))
             return;
         ClassInfo &info = classes_[prefix_ + cls.name];
+        if (!cls.base.empty())
+        {
+            auto base = visibleClasses_.find(cls.base);
+            if (base == visibleClasses_.end())
+                error(at, "unknown class '" + cls.base + "'");
+            else
+                info.base = base->second;
+            cls.base = info.base;
+        }
+        std::vector<std::string> implemented;
+        for (const std::string &name : cls.interfaces)
+        {
+            auto found = visibleClasses_.find(name);
+            if (found == visibleClasses_.end())
+                error(at, "unknown interface '" + name + "'");
+            else
+                implemented.push_back(found->second);
+        }
+        cls.interfaces = implemented;
+        info.interfaces = implemented;
+        if (cls.isInterface && !cls.fields.empty())
+            error(at, "an interface cannot have fields");
         for (Param &field : cls.fields)
         {
             bool clash = false;
@@ -370,6 +555,7 @@ class Analyzer
             }
             info.methodParams[method.name] = std::move(params);
             info.methodAccess[method.name] = method.access;
+            info.methodOrder.push_back(method.name);
             info.methodReturns.insert({method.name, ok ? method.ret : Type::Error});
         }
         if (cls.constructors.size() > 1)
@@ -569,10 +755,23 @@ class Analyzer
     {
         if (!accepted_.count(&n))
             return;
+        if (n.isInterface)
+            return;
         Type self = Type::classType(prefix_ + n.name);
         currentClass_ = self.name;
+        const ClassInfo &info = classes_.at(self.name);
         for (FuncDecl &ctor : n.constructors)
+        {
+            bool callsSuper =
+                !ctor.body.stmts.empty() && std::holds_alternative<ExprStmt>(ctor.body.stmts[0]->node) &&
+                std::holds_alternative<SuperCall>(std::get<ExprStmt>(ctor.body.stmts[0]->node).expr->node);
+            bool baseHasConstructor = !info.base.empty() && classes_.at(info.base).hasConstructor;
+            if (baseHasConstructor && !callsSuper)
+                error(s, "the constructor of '" + n.name + "' must start with super(...)");
+            allowedSuper_ = callsSuper ? std::get<ExprStmt>(ctor.body.stmts[0]->node).expr.get() : nullptr;
             checkFunction(ctor, s, &self);
+            allowedSuper_ = nullptr;
+        }
         for (FuncDecl &method : n.methods)
             checkFunction(method, s, &self);
         currentClass_.clear();
@@ -637,9 +836,10 @@ class Analyzer
 
     Type infer(NullLit &, const Expr &) { return Type::Null; }
 
-    // Inheritance does not exist yet, so Protected means the same as Private.
     bool allowed(Access access, const std::string &owner) const
     {
+        if (access == Access::Protected)
+            return !currentClass_.empty() && isSubtype(currentClass_, owner);
         return access == Access::Public || currentClass_ == owner;
     }
 
@@ -653,16 +853,15 @@ class Analyzer
             error(e, "cannot read the field '" + n.name + "' of a value of type " + quote(base));
             return Type::Error;
         }
-        const ClassInfo &info = classes_.at(base.name);
-        for (const Param &field : info.fields)
-            if (field.name == n.name)
-            {
-                if (!allowed(field.access, base.name))
-                    error(e, "the field '" + n.name + "' of '" + shortName(base.name) + "' is " +
-                                 accessName(field.access));
-                return field.type;
-            }
-        error(e, info.methodReturns.count(n.name)
+        FieldRef found = findField(base.name, n.name);
+        if (found.field)
+        {
+            if (!allowed(found.field->access, found.owner))
+                error(e, "the field '" + n.name + "' of '" + shortName(found.owner) + "' is " +
+                             accessName(found.field->access));
+            return found.field->type;
+        }
+        error(e, findMethod(base.name, n.name).info
                      ? "'" + n.name + "' is a method, call it as " + n.name + "(...)"
                      : "class '" + shortName(base.name) + "' has no field '" + n.name + "'");
         return Type::Error;
@@ -680,6 +879,13 @@ class Analyzer
         }
         n.name = visible->second;
         auto it = classes_.find(n.name);
+        if (it->second.isInterface)
+        {
+            for (FieldInit &init : n.fields)
+                valueOf(*init.value);
+            error(e, "'" + shortName(n.name) + "' is an interface and cannot be created");
+            return Type::Error;
+        }
         if (it->second.hasConstructor)
         {
             for (FieldInit &init : n.fields)
@@ -691,16 +897,14 @@ class Analyzer
         std::unordered_set<std::string> seen;
         for (FieldInit &init : n.fields)
         {
-            const Param *field = nullptr;
-            for (const Param &candidate : it->second.fields)
-                if (candidate.name == init.name)
-                    field = &candidate;
+            FieldRef found = findField(n.name, init.name);
+            const Param *field = found.field;
             Type value = valueOf(*init.value, field ? &field->type : nullptr);
             if (!field)
                 error(init, "class '" + shortName(n.name) + "' has no field '" + init.name + "'");
-            else if (!allowed(field->access, n.name))
-                error(init,
-                      "the field '" + init.name + "' of '" + shortName(n.name) + "' is " + accessName(field->access));
+            else if (!allowed(field->access, found.owner))
+                error(init, "the field '" + init.name + "' of '" + shortName(found.owner) + "' is " +
+                                accessName(field->access));
             else if (!seen.insert(init.name).second)
                 error(init, "field '" + init.name + "' is given twice");
             else if (value != Type::Error && !assignable(field->type, value))
@@ -722,6 +926,13 @@ class Analyzer
         }
         n.name = visible->second;
         const ClassInfo &info = classes_.at(n.name);
+        if (info.isInterface)
+        {
+            for (ExprPtr &arg : n.args)
+                valueOf(*arg);
+            error(e, "'" + shortName(n.name) + "' is an interface and cannot be created");
+            return Type::Error;
+        }
         std::vector<Type> argTypes;
         for (size_t i = 0; i < n.args.size(); ++i)
             argTypes.push_back(valueOf(*n.args[i], info.hasConstructor && i < info.constructorParams.size()
@@ -749,6 +960,32 @@ class Analyzer
                 error(*n.args[i], "argument " + std::to_string(i + 1) + " of the constructor must be " +
                                       quote(info.constructorParams[i]) + " but is " + quote(argTypes[i]));
         return result;
+    }
+
+    Type infer(SuperCall &n, const Expr &e)
+    {
+        std::string baseName = currentClass_.empty() ? "" : classes_.at(currentClass_).base;
+        const ClassInfo *base = baseName.empty() ? nullptr : &classes_.at(baseName);
+        for (size_t i = 0; i < n.args.size(); ++i)
+            valueOf(*n.args[i], base && i < base->constructorParams.size() ? &base->constructorParams[i] : nullptr);
+        if (&e != allowedSuper_)
+            error(e, "super(...) can only be the first statement of a constructor");
+        else if (!base->hasConstructor)
+            error(e, "'" + shortName(baseName) + "' has no constructor to call");
+        else if (n.args.size() != base->constructorParams.size())
+            error(e, "the constructor of '" + shortName(baseName) + "' expects " +
+                         std::to_string(base->constructorParams.size()) + " argument(s) but got " +
+                         std::to_string(n.args.size()));
+        else
+        {
+            for (size_t i = 0; i < n.args.size(); ++i)
+                if (n.args[i]->type != Type::Error && !assignable(base->constructorParams[i], n.args[i]->type))
+                    error(*n.args[i], "argument " + std::to_string(i + 1) + " of the constructor must be " +
+                                          quote(base->constructorParams[i]) + " but is " + quote(n.args[i]->type));
+            if (!allowed(base->constructorAccess, baseName))
+                error(e, "the constructor of '" + shortName(baseName) + "' is private");
+        }
+        return Type::Void;
     }
 
     Type infer(CharLit &, const Expr &) { return Type::Char; }
@@ -967,24 +1204,26 @@ class Analyzer
     }
 
     // value.method(args) on an object: args[0] is the receiver, already checked.
-    Type inferMethodCall(Call &n, const Expr &e, const Type &receiver)
+    Type inferMethodCall(Call &n, const Expr &e, const std::string &lookupFrom)
     {
-        const ClassInfo &info = classes_.at(receiver.name);
-        auto params = info.methodParams.find(n.callee);
+        MethodRef found = findMethod(lookupFrom, n.callee);
         std::vector<Type> argTypes;
         for (size_t i = 1; i < n.args.size(); ++i)
         {
-            const Type *expected =
-                params != info.methodParams.end() && i - 1 < params->second.size() ? &params->second[i - 1] : nullptr;
-            argTypes.push_back(valueOf(*n.args[i], expected));
+            const std::vector<Type> *params = found.info ? &found.info->methodParams.at(n.callee) : nullptr;
+            argTypes.push_back(valueOf(*n.args[i], params && i - 1 < params->size() ? &(*params)[i - 1] : nullptr));
         }
-        if (params == info.methodParams.end())
+        if (!found.info)
         {
-            error(e, "class '" + shortName(receiver.name) + "' has no method '" + n.callee + "'");
+            error(e, "class '" + shortName(lookupFrom) + "' has no method '" + n.callee + "'");
             return Type::Error;
         }
-        if (!allowed(info.methodAccess.at(n.callee), receiver.name))
-            error(e, "the method '" + n.callee + "' of '" + shortName(receiver.name) + "' is " +
+        const ClassInfo &info = *found.info;
+        auto params = info.methodParams.find(n.callee);
+        if (n.isSuper)
+            n.symbol = found.owner;
+        if (!allowed(info.methodAccess.at(n.callee), found.owner))
+            error(e, "the method '" + n.callee + "' of '" + shortName(found.owner) + "' is " +
                          accessName(info.methodAccess.at(n.callee)));
         if (argTypes.size() != params->second.size())
         {
@@ -1005,9 +1244,16 @@ class Analyzer
         std::optional<Type> receiver;
         if (n.method)
         {
+            if (n.isSuper && (currentClass_.empty() || classes_.at(currentClass_).base.empty()))
+            {
+                for (size_t i = 1; i < n.args.size(); ++i)
+                    checkExpr(*n.args[i]);
+                error(e, "super can only be used in a method of a class that extends another class");
+                return Type::Error;
+            }
             receiver = valueOf(*n.args[0]);
             if (receiver->kind == TypeKind::Class)
-                return inferMethodCall(n, e, *receiver);
+                return inferMethodCall(n, e, n.isSuper ? classes_.at(currentClass_).base : receiver->name);
         }
         if (n.method != (methods.count(n.callee) > 0))
         {
