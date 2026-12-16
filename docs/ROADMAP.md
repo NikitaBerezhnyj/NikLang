@@ -1,6 +1,6 @@
 # NikLang: what a 1.0 needs
 
-Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done. Order below is a suggestion.
+Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, and v0.2.0 (strings, arrays, lists) is ready. Order below is a suggestion.
 
 ## Core, already planned
 
@@ -43,7 +43,7 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done. Order below is a 
 
 ## Release plan
 
-- **v0.2.0, data.** `break`/`continue` (done), memory strategy for heap values (allocate through one runtime
+- **v0.2.0, data (done).** `break`/`continue` (done), memory strategy for heap values (allocate through one runtime
   function and never free), strings (`+`, `len`, `s[i]`, comparison, `substring`, `indexOf`), arrays and lists,
   bounds-checked indexing with a readable runtime error. Released when all of that works on the three platforms.
 - **v0.3.0, errors.** `try` / `catch` / `finally`, catchable runtime errors.

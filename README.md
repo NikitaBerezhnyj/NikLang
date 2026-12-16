@@ -31,6 +31,20 @@ for (int i = 0; i < 10; i++) {
 }
 ```
 
+Strings, arrays and lists:
+
+```
+int[3] scores = [90, 75, 60];    // fixed length
+string[] names = ["Ann", "Bob"]; // a list: grows with push
+names.push("Cid");
+scores[1] += 5;
+
+for (int i = 0; i < scores.len(); i++) {
+    print(`${names[i]}: ${scores[i]}`);
+}
+print(names, " ", scores);
+```
+
 More programs live in [`test/`](test). The grammar is in [`docs/grammar.txt`](docs/grammar.txt), the implementation plan in [`docs/PLAN.md`](docs/PLAN.md) and the list of planned features in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Requirements
