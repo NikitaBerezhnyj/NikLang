@@ -91,6 +91,24 @@ Animal pet = new Dog("Rex");
 print(pet.intro());
 ```
 
+Enums, `match` and `for`-`in`:
+
+```
+enum Light { Red, Yellow, Green }
+
+func advice(Light light) -> string {
+    match (light) {
+        Light.Red => { return "stop"; }
+        Light.Yellow => { return "slow down"; }
+        Light.Green => { return "go"; }
+    }
+}
+
+for (var light in [Light.Red, Light.Green]) {
+    print(light, ": ", advice(light));
+}
+```
+
 Members are private unless marked `public` or `protected`. Other files are imported by path (`import { Point } from "./geometry.nl";`) and only what is marked `export` is visible to them.
 
 More programs live in [`test/`](test). The grammar is in [`docs/grammar.txt`](docs/grammar.txt), the implementation plan in [`docs/PLAN.md`](docs/PLAN.md) and the list of planned features in [`docs/ROADMAP.md`](docs/ROADMAP.md).
