@@ -6,7 +6,7 @@
 // clang-format off
 #define TOKEN_KINDS(X)                                                              \
     X(Identifier) X(IntLiteral) X(FloatLiteral) X(StringLiteral) X(CharLiteral)     \
-    X(KwFunc) X(KwIf) X(KwElif) X(KwElse) X(KwWhile) X(KwFor) X(KwReturn) X(KwBreak) X(KwContinue) X(KwImport) X(KwExport) X(KwExtern) X(KwVar) X(KwPublic) X(KwPrivate) X(KwProtected) X(KwNew) X(KwConstructor) X(KwExtends) X(KwImplements) X(KwInterface) X(KwOverride) X(KwSuper) X(KwIn) X(KwConst) X(KwClass) X(KwNull) X(KwTry) X(KwCatch) X(KwFinally) X(KwThrow)           \
+    X(KwFunc) X(KwIf) X(KwElif) X(KwElse) X(KwWhile) X(KwFor) X(KwReturn) X(KwBreak) X(KwContinue) X(KwImport) X(KwExport) X(KwExtern) X(KwVar) X(KwPublic) X(KwPrivate) X(KwProtected) X(KwNew) X(KwConstructor) X(KwExtends) X(KwImplements) X(KwInterface) X(KwOverride) X(KwSuper) X(KwIn) X(KwEnum) X(KwMatch) X(KwConst) X(KwClass) X(KwNull) X(KwTry) X(KwCatch) X(KwFinally) X(KwThrow)           \
     X(KwTrue) X(KwFalse)                                                            \
     X(TypeInt) X(TypeFloat) X(TypeBool) X(TypeString) X(TypeChar) X(TypeVoid)       \
     X(LParen) X(RParen) X(LBrace) X(RBrace) X(LBracket) X(RBracket)                 \

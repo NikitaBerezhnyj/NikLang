@@ -22,6 +22,7 @@ struct Export
     {
         Func,
         Class,
+        Enum,
         Const
     } kind;
     std::string symbol;
@@ -75,6 +76,8 @@ bool basicAssignable(Type to, Type from)
 // Objects and null have no text form; arrays of them do not either.
 bool printable(const Type &t)
 {
+    if (t.elem && t.elem->kind == TypeKind::Enum)
+        return false;
     if (t.kind == TypeKind::Class || t.kind == TypeKind::Null)
         return false;
     return t.elem ? printable(*t.elem) : true;
@@ -158,9 +161,11 @@ class Analyzer
     std::vector<Diagnostic> errors_;
     std::unordered_set<std::string> builtins_;
     std::unordered_set<const ClassDecl *> accepted_;
-    std::unordered_map<std::string, std::string> visibleFuncs_;    // name in this file -> program-wide name
-    std::unordered_map<std::string, std::string> visibleClasses_;  // likewise
-    std::vector<std::unordered_map<std::string, Export>> exports_; // per module, by name
+    std::unordered_map<std::string, std::string> visibleFuncs_;       // name in this file -> program-wide name
+    std::unordered_map<std::string, std::string> visibleClasses_;     // likewise
+    std::unordered_map<std::string, std::string> visibleEnums_;       // likewise
+    std::unordered_map<std::string, std::vector<std::string>> enums_; // program-wide name -> value names
+    std::vector<std::unordered_map<std::string, Export>> exports_;    // per module, by name
     std::vector<std::unordered_map<std::string, Symbol>> scopes_;
     std::optional<Type> expected_; // type the enclosing context wants for the expression being checked
     std::unordered_map<std::string, ClassInfo> classes_;
@@ -256,6 +261,11 @@ class Analyzer
         }
         if (type.kind != TypeKind::Class)
             return true;
+        if (auto en = visibleEnums_.find(type.name); en != visibleEnums_.end())
+        {
+            type = Type::enumType(en->second);
+            return true;
+        }
         auto visible = visibleClasses_.find(type.name);
         if (visible == visibleClasses_.end())
         {
@@ -272,6 +282,7 @@ class Analyzer
         file_ = mod.path;
         visibleFuncs_.clear();
         visibleClasses_.clear();
+        visibleEnums_.clear();
         for (const std::string &name : builtins_)
             visibleFuncs_[name] = name;
         scopes_.clear();
@@ -280,6 +291,9 @@ class Analyzer
         for (StmtPtr &item : mod.program.items)
             if (auto *import = std::get_if<ImportDecl>(&item->node))
                 bindImport(*import, *item);
+        for (StmtPtr &item : mod.program.items)
+            if (auto *en = std::get_if<EnumDecl>(&item->node))
+                declareEnum(*en, *item);
         for (StmtPtr &item : mod.program.items)
             if (auto *cls = std::get_if<ClassDecl>(&item->node))
                 declareClass(*cls, *item);
@@ -376,7 +390,8 @@ class Analyzer
                 error(at, "'" + import.from + "' does not export '" + name + "'");
                 continue;
             }
-            if (visibleFuncs_.count(name) || visibleClasses_.count(name) || scopes_[0].count(name))
+            if (visibleFuncs_.count(name) || visibleClasses_.count(name) || visibleEnums_.count(name) ||
+                scopes_[0].count(name))
             {
                 error(at, "'" + name + "' is already declared");
                 continue;
@@ -386,14 +401,37 @@ class Analyzer
                 visibleFuncs_[name] = item.symbol;
             else if (item.kind == Export::Kind::Class)
                 visibleClasses_[name] = item.symbol;
+            else if (item.kind == Export::Kind::Enum)
+                visibleEnums_[name] = item.symbol;
             else
                 scopes_[0][name] = {item.type, true, item.symbol};
         }
     }
 
+    void declareEnum(const EnumDecl &en, const Stmt &at)
+    {
+        if (visibleClasses_.count(en.name) || visibleEnums_.count(en.name) || visibleFuncs_.count(en.name) ||
+            scopes_[0].count(en.name))
+        {
+            error(at, "'" + en.name + "' is already declared");
+            return;
+        }
+        std::unordered_set<std::string> seen;
+        for (const std::string &member : en.members)
+            if (!seen.insert(member).second)
+                error(at, "'" + member + "' is listed twice in the enum '" + en.name + "'");
+        if (en.members.empty())
+            error(at, "the enum '" + en.name + "' has no values");
+        visibleEnums_[en.name] = prefix_ + en.name;
+        enums_[prefix_ + en.name] = en.members;
+        if (en.exported)
+            exports_[module_][en.name] = {Export::Kind::Enum, prefix_ + en.name};
+    }
+
     void declareClass(const ClassDecl &cls, const Stmt &at)
     {
-        if (visibleClasses_.count(cls.name) || visibleFuncs_.count(cls.name) || scopes_[0].count(cls.name))
+        if (visibleClasses_.count(cls.name) || visibleEnums_.count(cls.name) || visibleFuncs_.count(cls.name) ||
+            scopes_[0].count(cls.name))
         {
             error(at, "'" + cls.name + "' is already declared");
             return;
@@ -751,6 +789,8 @@ class Analyzer
 
     void check(ImportDecl &, const Stmt &) {}
 
+    void check(EnumDecl &, const Stmt &) {}
+
     void check(ClassDecl &n, const Stmt &s)
     {
         if (!accepted_.count(&n))
@@ -845,6 +885,19 @@ class Analyzer
 
     Type infer(Member &n, const Expr &e)
     {
+        if (auto *id = std::get_if<Ident>(&n.base->node); id && !find(id->name) && visibleEnums_.count(id->name))
+        {
+            const std::string &enumName = visibleEnums_.at(id->name);
+            const std::vector<std::string> &names = enums_.at(enumName);
+            auto at = std::find(names.begin(), names.end(), n.name);
+            if (at == names.end())
+            {
+                error(e, "enum '" + id->name + "' has no value '" + n.name + "'");
+                return Type::Error;
+            }
+            n.enumValue = static_cast<int>(at - names.begin());
+            return Type::enumType(enumName);
+        }
         Type base = valueOf(*n.base);
         if (base == Type::Error)
             return Type::Error;
@@ -1071,6 +1124,11 @@ class Analyzer
         if (auto *id = std::get_if<Ident>(&target.node); id && isConstant(id->name))
         {
             error(target, "cannot assign to the constant '" + id->name + "'");
+            return false;
+        }
+        if (auto *member = std::get_if<Member>(&target.node); member && member->enumValue >= 0)
+        {
+            error(target, "cannot assign to an enum value");
             return false;
         }
         auto *index = std::get_if<Index>(&target.node);

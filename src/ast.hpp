@@ -20,6 +20,7 @@ enum class TypeKind
     Array, // fixed length, int[3]
     List,  // growable, int[]
     Class, // a user-defined class, held by reference
+    Enum,  // a user-defined enum, stored as the number of the chosen name
     Null   // the type of the `null` literal
 };
 
@@ -34,6 +35,7 @@ struct Type
     static Type array(Type elem, long long length);
     static Type list(Type elem);
     static Type classType(std::string name);
+    static Type enumType(std::string name);
 
     bool operator==(const Type &other) const;
 };
@@ -120,6 +122,7 @@ struct Member // a field read or write: base.name
 {
     ExprPtr base;
     std::string name;
+    int enumValue = -1; // set by sema when this is Color.Red: the number of the name
 };
 struct FieldInit
 {
@@ -260,6 +263,12 @@ struct ClassDecl
     bool isInterface = false;
     bool exported = false;
 };
+struct EnumDecl
+{
+    std::string name;
+    std::vector<std::string> members;
+    bool exported = false;
+};
 struct ImportDecl
 {
     std::vector<std::string> names;
@@ -270,7 +279,7 @@ struct ImportDecl
 struct Stmt
 {
     std::variant<VarDecl, ExprStmt, If, While, For, Return, Break, Continue, Throw, Try, Block, FuncDecl, ClassDecl,
-                 ImportDecl>
+                 EnumDecl, ImportDecl>
         node;
     int line;
     int col;

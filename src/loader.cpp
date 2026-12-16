@@ -145,7 +145,7 @@ class Loader
     static bool isDeclaration(const Stmt &s)
     {
         return std::holds_alternative<FuncDecl>(s.node) || std::holds_alternative<ClassDecl>(s.node) ||
-               std::holds_alternative<VarDecl>(s.node);
+               std::holds_alternative<EnumDecl>(s.node) || std::holds_alternative<VarDecl>(s.node);
     }
 
     int loadImport(const ImportDecl &import, const Stmt &at, const fs::path &dir, bool fromStd, const std::string &file)

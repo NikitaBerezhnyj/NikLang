@@ -48,6 +48,7 @@ const char *llvmType(Type type)
     switch (type.kind)
     {
     case TypeKind::Int:
+    case TypeKind::Enum:
         return "i64";
     case TypeKind::Float:
         return "double";
@@ -87,6 +88,7 @@ int elemKind(const Type &type)
     switch (type.kind)
     {
     case TypeKind::Int:
+    case TypeKind::Enum:
         return 0;
     case TypeKind::Float:
         return 1;
@@ -258,7 +260,9 @@ class Generator
         for (const Module &mod : project.modules)
             for (const StmtPtr &item : mod.program.items)
             {
-                if (auto *cls = std::get_if<ClassDecl>(&item->node))
+                if (auto *en = std::get_if<EnumDecl>(&item->node))
+                    enums_[mod.prefix + en->name] = en;
+                else if (auto *cls = std::get_if<ClassDecl>(&item->node))
                 {
                     classes_[mod.prefix + cls->name] = {cls, static_cast<int>(classesByTag_.size())};
                     classesByTag_.push_back(mod.prefix + cls->name);
@@ -303,6 +307,8 @@ class Generator
         int tag;
     };
     std::unordered_map<std::string, ClassInfo> classes_;
+    std::unordered_map<std::string, const EnumDecl *> enums_;
+    std::unordered_set<std::string> enumTables_; // enums whose name table has been emitted
     std::vector<std::string> classesByTag_;
     std::set<std::pair<std::string, std::string>>
         dispatched_;           // (declaring class or interface, method) called virtually
@@ -713,6 +719,7 @@ class Generator
     }
 
     void stmt(const ImportDecl &) {}
+    void stmt(const EnumDecl &) {}
 
     void stmt(const ClassDecl &n)
     {
@@ -874,6 +881,8 @@ class Generator
 
     std::string val(const Member &n, const Expr &e)
     {
+        if (n.enumValue >= 0)
+            return std::to_string(n.enumValue);
         return emit(std::string("load ") + llvmType(e.type) + ", ptr " + fieldAddress(n));
     }
 
@@ -1231,6 +1240,20 @@ class Generator
         return "";
     }
 
+    // The names of an enum, indexed by value, so that printing a value shows its name.
+    std::string enumNames(const std::string &name)
+    {
+        std::string table = "@nl.enum." + name;
+        if (!enumTables_.insert(name).second)
+            return table;
+        const std::vector<std::string> &members = enums_.at(name)->members;
+        std::string items;
+        for (size_t i = 0; i < members.size(); ++i)
+            items += std::string(i ? ", " : "") + "ptr " + stringConstant(members[i]);
+        globals_ += table + " = private constant [" + std::to_string(members.size()) + " x ptr] [" + items + "]\n";
+        return table;
+    }
+
     std::string genToString(const Expr &arg) { return toStr(genExpr(arg), arg.type); }
 
     std::string toStr(const std::string &v, Type type)
@@ -1248,6 +1271,8 @@ class Generator
         case TypeKind::Array:
         case TypeKind::List:
             return emit("call ptr @nl_list_to_str(ptr " + v + ")");
+        case TypeKind::Enum:
+            return emit("load ptr, ptr " + emit("getelementptr ptr, ptr " + enumNames(type.name) + ", i64 " + v));
         default:
             return v;
         }

@@ -172,6 +172,7 @@ class Parser
             case TokenKind::KwConst:
             case TokenKind::KwClass:
             case TokenKind::KwInterface:
+            case TokenKind::KwEnum:
             case TokenKind::KwImport:
             case TokenKind::KwExport:
             case TokenKind::KwExtern:
@@ -305,13 +306,16 @@ class Parser
             item = parseFunc();
         else if (check(TokenKind::KwClass) || check(TokenKind::KwInterface))
             item = parseClass();
+        else if (check(TokenKind::KwEnum))
+            item = parseEnum();
         else if (check(TokenKind::KwExtern))
             item = parseExtern();
         else if (check(TokenKind::KwConst))
             item = parseStatement();
         else
-            fail(peek(), "expected 'func', 'class', 'interface', 'const' or 'extern' after 'export' but found " +
-                             describe(peek()));
+            fail(peek(),
+                 "expected 'func', 'class', 'interface', 'enum', 'const' or 'extern' after 'export' but found " +
+                     describe(peek()));
         std::visit(
             [](auto &node)
             {
@@ -331,6 +335,8 @@ class Parser
         case TokenKind::KwClass:
         case TokenKind::KwInterface:
             return parseClass();
+        case TokenKind::KwEnum:
+            return parseEnum();
         case TokenKind::KwImport:
             return parseImport();
         case TokenKind::KwExtern:
@@ -340,6 +346,22 @@ class Parser
         default:
             return parseStatement();
         }
+    }
+
+    StmtPtr parseEnum()
+    {
+        const Token &keyword = advance();
+        EnumDecl node;
+        node.name = expect(TokenKind::Identifier, "an enum name").text;
+        expect(TokenKind::LBrace, "'{'");
+        while (!check(TokenKind::RBrace) && !check(TokenKind::Eof))
+        {
+            node.members.push_back(expect(TokenKind::Identifier, "a name").text);
+            if (!match(TokenKind::Comma))
+                break;
+        }
+        expect(TokenKind::RBrace, "'}'");
+        return makeStmt(keyword, std::move(node));
     }
 
     StmtPtr parseClass()
@@ -510,6 +532,8 @@ class Parser
         case TokenKind::KwClass:
         case TokenKind::KwInterface:
             fail(token, "classes and interfaces can only be declared at the top level");
+        case TokenKind::KwEnum:
+            fail(token, "enums can only be declared at the top level");
         case TokenKind::KwImport:
         case TokenKind::KwExport:
         case TokenKind::KwExtern:

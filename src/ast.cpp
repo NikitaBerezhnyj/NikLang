@@ -32,6 +32,11 @@ Type Type::classType(std::string name)
     return {TypeKind::Class, nullptr, 0, std::move(name)};
 }
 
+Type Type::enumType(std::string name)
+{
+    return {TypeKind::Enum, nullptr, 0, std::move(name)};
+}
+
 bool Type::operator==(const Type &other) const
 {
     if (kind != other.kind)
@@ -40,7 +45,7 @@ bool Type::operator==(const Type &other) const
         return length == other.length && *elem == *other.elem;
     if (kind == TypeKind::List)
         return *elem == *other.elem;
-    if (kind == TypeKind::Class)
+    if (kind == TypeKind::Class || kind == TypeKind::Enum)
         return name == other.name;
     return true;
 }
@@ -66,6 +71,7 @@ std::string typeName(const Type &type)
     case TypeKind::Null:
         return "null";
     case TypeKind::Class:
+    case TypeKind::Enum:
         return type.name.substr(type.name.rfind('.') + 1);
     case TypeKind::Array:
     case TypeKind::List:
@@ -285,6 +291,13 @@ class Printer
         for (size_t i = 0; i < n.names.size(); ++i)
             out_ << (i ? ", " : "") << n.names[i];
         out_ << "} from \"" << n.from << "\"\n";
+    }
+    void print(const EnumDecl &n, int d)
+    {
+        line(d) << (n.exported ? "export " : "") << "enum " << n.name << " {";
+        for (size_t i = 0; i < n.members.size(); ++i)
+            out_ << (i ? ", " : " ") << n.members[i];
+        out_ << " }\n";
     }
     void print(const ClassDecl &n, int d)
     {
