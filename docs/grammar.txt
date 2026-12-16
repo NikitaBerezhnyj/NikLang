@@ -4,7 +4,7 @@ program       : { item } EOF
 
 item          : import | export | function_decl | class_decl | extern_decl | statement
 import        : "import" "{" IDENT { "," IDENT } "}" "from" STRING ";"
-export        : "export" ( function_decl | class_decl | const_decl )
+export        : "export" ( function_decl | class_decl | const_decl | extern_decl )
 extern_decl   : "extern" "func" IDENT "(" [ params ] ")" "->" ( type | "void" ) ";"
 class_decl    : "class" IDENT "{" { field | function_decl } "}"
 field         : type IDENT ";"

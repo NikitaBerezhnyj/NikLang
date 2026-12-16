@@ -71,7 +71,8 @@ bool buildExecutable(const std::string &ir, const fs::path &exe)
     std::ofstream(rt, std::ios::binary) << runtimeSource;
 
     bool ok = shell(quoted(std::string("clang")) + irFlags + " -c " + quoted(ll) + " -o " + quoted(obj)) == 0 &&
-              shell(quoted(std::string(cCompiler)) + " " + quoted(obj) + " " + quoted(rt) + " -o " + quoted(exe) + libraries) == 0;
+              shell(quoted(std::string(cCompiler)) + " " + quoted(obj) + " " + quoted(rt) + " -o " + quoted(exe) +
+                    libraries) == 0;
 
     std::error_code ignored;
     fs::remove(ll, ignored);

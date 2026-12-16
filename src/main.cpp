@@ -14,8 +14,13 @@
 static int report(const std::string &file, const std::vector<Diagnostic> &errors)
 {
     for (const Diagnostic &d : errors)
-        std::cerr << (d.file.empty() ? file : d.file) << ':' << d.line << ':' << d.col << ": error: " << d.message
-                  << '\n';
+    {
+        if (d.line == 0)
+            std::cerr << d.message << '\n';
+        else
+            std::cerr << (d.file.empty() ? file : d.file) << ':' << d.line << ':' << d.col << ": error: " << d.message
+                      << '\n';
+    }
     return 1;
 }
 
@@ -63,7 +68,7 @@ int main(int argc, char *argv[])
             if (flag == "-t")
                 std::cout << token.line << ':' << token.col << ' ' << kindName(token.kind) << ' ' << token.text << '\n';
             if (token.kind == TokenKind::Error)
-                lexErrors.push_back({token.line, token.col, token.text});
+                lexErrors.push_back({token.line, token.col, token.text, ""});
         }
         if (!lexErrors.empty())
             return report(path, lexErrors);

@@ -139,7 +139,7 @@ class Parser
 
     [[noreturn]] void fail(const Token &at, std::string message)
     {
-        errors_.push_back({at.line, at.col, std::move(message)});
+        errors_.push_back({at.line, at.col, std::move(message), ""});
         throw Abort{};
     }
 
@@ -615,7 +615,7 @@ class Parser
                 if (!callee)
                     fail(token, "only a function name can be called");
                 advance();
-                Call call{callee->name, {}};
+                Call call{callee->name, {}, false, ""};
                 if (!check(TokenKind::RParen))
                 {
                     do
@@ -636,7 +636,7 @@ class Parser
                     expr = makeExpr(line, col, Member{std::move(expr), name.text});
                     continue;
                 }
-                Call call{name.text, {}, true};
+                Call call{name.text, {}, true, ""};
                 call.args.push_back(std::move(expr));
                 if (!check(TokenKind::RParen))
                 {
@@ -774,7 +774,7 @@ class Parser
             if (startsClassLiteral())
                 return parseClassLiteral();
             advance();
-            return makeExpr(token, Ident{token.text});
+            return makeExpr(token, Ident{token.text, ""});
         case TokenKind::LParen:
         {
             advance();

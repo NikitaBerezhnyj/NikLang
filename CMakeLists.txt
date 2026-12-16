@@ -15,6 +15,7 @@ add_executable(niklang src/main.cpp src/lexer.cpp src/ast.cpp src/parser.cpp src
   src/toolchain.cpp src/loader.cpp)
 # The standard library (lib/*.nl) is embedded the same way, one entry per module, imported as "std/<name>".
 file(GLOB NIKLANG_STD_FILES CONFIGURE_DEPENDS lib/*.nl)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${NIKLANG_STD_FILES})
 set(NIKLANG_STD_ENTRIES "")
 foreach(std_file ${NIKLANG_STD_FILES})
   get_filename_component(std_name ${std_file} NAME_WE)

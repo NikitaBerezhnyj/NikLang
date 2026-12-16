@@ -136,7 +136,8 @@ class Loader
         }
 
         stack_.pop_back();
-        std::string prefix = isMain ? "" : "m" + std::to_string(project_.modules.size()) + ".";
+        // Starts with a digit so it can never equal a name written in source.
+        std::string prefix = isMain ? "" : std::to_string(project_.modules.size()) + ".";
         loaded_[id] = static_cast<int>(project_.modules.size());
         project_.modules.push_back({display, prefix, std::move(program), isMain});
     }

@@ -555,7 +555,7 @@ class Analyzer
         currentRet_ = n.ret;
         scopes_.emplace_back();
         if (self)
-            scopes_.back()["this"] = {*self, true};
+            scopes_.back()["this"] = {*self, true, ""};
         for (const Param &p : n.params)
             declareVar(p.name, p.type, s);
         for (StmtPtr &stmt : n.body.stmts)
