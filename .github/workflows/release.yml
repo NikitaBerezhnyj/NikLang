@@ -1,0 +1,130 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-latest, archive: tar.gz }
+          - { name: windows-x64, os: windows-latest, archive: zip }
+          - { name: macos-arm64, os: macos-latest, archive: tar.gz }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: version
+        run: |
+          version=$(head -n 1 VERSION | tr -d '[:space:]')
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error file=VERSION::'$version' is not a MAJOR.MINOR.PATCH version"
+            exit 1
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang ninja-build
+
+      - name: Install tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Install tools (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          command -v ninja || choco install ninja -y
+          command -v gcc || choco install mingw -y
+          command -v clang || choco install llvm -y
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Check the binary reports the version from VERSION
+        run: |
+          expected="niklang ${{ steps.version.outputs.value }}"
+          actual=$(./build/niklang --version | tr -d '\r')
+          [ "$actual" = "$expected" ] || { echo "::error::got '$actual', expected '$expected'"; exit 1; }
+
+      - name: Package
+        id: package
+        run: |
+          name="niklang-v${{ steps.version.outputs.value }}-${{ matrix.name }}"
+          mkdir "$name"
+          bin=build/niklang
+          [ -f build/niklang.exe ] && bin=build/niklang.exe
+          cp "$bin" "$name/"
+          cp LICENSE README.md "$name/"
+          if [ "${{ matrix.archive }}" = zip ]; then
+            7z a -tzip "$name.zip" "$name" > /dev/null
+          else
+            tar -czf "$name.tar.gz" "$name"
+          fi
+          echo "file=$name.${{ matrix.archive }}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ steps.package.outputs.file }}
+
+  release:
+    name: Release
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: version
+        run: echo "value=$(head -n 1 VERSION | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Check the tag is new
+        id: tag
+        run: |
+          tag="v${{ steps.version.outputs.value }}"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            echo "::notice::Tag $tag already exists, bump VERSION to publish a new release"
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "name=$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        if: steps.tag.outputs.new == 'true'
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create tag and GitHub release
+        if: steps.tag.outputs.new == 'true'
+        run: |
+          gh release create "${{ steps.tag.outputs.name }}" dist/* \
+            --target "$GITHUB_SHA" \
+            --title "NikLang ${{ steps.tag.outputs.name }}" \
+            --generate-notes
