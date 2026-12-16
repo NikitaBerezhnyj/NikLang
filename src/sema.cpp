@@ -117,6 +117,15 @@ bool returns(const Stmt &s)
     }
     if (auto *block = std::get_if<Block>(&s.node))
         return returns(*block);
+    if (auto *chosen = std::get_if<Match>(&s.node))
+    {
+        if (!chosen->exhaustive)
+            return false;
+        for (const MatchArm &arm : chosen->arms)
+            if (!returns(arm.body))
+                return false;
+        return true;
+    }
     if (auto *branch = std::get_if<If>(&s.node))
     {
         if (!branch->otherwise || !returns(*branch->otherwise))
@@ -692,6 +701,65 @@ class Analyzer
         }
         if (n.otherwise)
             checkBlock(*n.otherwise);
+    }
+
+    void check(Match &n, const Stmt &)
+    {
+        Type subject = valueOf(*n.subject);
+        bool usable = subject == Type::Int || subject == Type::Char || subject == Type::String ||
+                      subject == Type::Bool || subject.kind == TypeKind::Enum;
+        if (subject != Type::Error && !usable)
+            error(*n.subject, "cannot match on a value of type " + quote(subject));
+        std::unordered_set<std::string> covered;
+        bool hasElse = false;
+        for (MatchArm &arm : n.arms)
+        {
+            hasElse = hasElse || arm.isElse;
+            for (ExprPtr &pattern : arm.patterns)
+            {
+                Type type = valueOf(*pattern, &subject);
+                if (type == Type::Error || subject == Type::Error || !usable)
+                    continue;
+                if (type != subject)
+                {
+                    error(*pattern, "this pattern is " + quote(type) + " but the value matched is " + quote(subject));
+                    continue;
+                }
+                std::string key = patternKey(*pattern);
+                if (!key.empty() && !covered.insert(key).second)
+                    error(*pattern, "this pattern is already handled by an earlier arm");
+            }
+            checkBlock(arm.body);
+        }
+        n.exhaustive = hasElse;
+        if (subject.kind == TypeKind::Enum && !hasElse)
+        {
+            std::string missing;
+            const std::vector<std::string> &names = enums_.at(subject.name);
+            for (size_t i = 0; i < names.size(); ++i)
+                if (!covered.count("enum:" + std::to_string(i)))
+                    missing += (missing.empty() ? "" : ", ") + names[i];
+            if (missing.empty())
+                n.exhaustive = true;
+            else
+                error(*n.subject, "this match does not cover " + missing + ", add the missing names or an 'else' arm");
+        }
+    }
+
+    // Identifies literal patterns and enum values so that handling one twice can be reported.
+    static std::string patternKey(const Expr &pattern)
+    {
+        if (auto *member = std::get_if<Member>(&pattern.node); member && member->enumValue >= 0)
+            return "enum:" + std::to_string(member->enumValue);
+        if (auto *i = std::get_if<IntLit>(&pattern.node))
+            return "int:" + std::to_string(i->value);
+        if (auto *c = std::get_if<CharLit>(&pattern.node))
+            return "char:" + std::to_string(static_cast<int>(c->value));
+        if (auto *s = std::get_if<StringLit>(&pattern.node))
+            return "str:" + s->value;
+        if (auto *b = std::get_if<BoolLit>(&pattern.node))
+            return b->value ? "bool:1" : "bool:0";
+        return "";
     }
 
     void check(While &n, const Stmt &)

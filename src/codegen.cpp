@@ -575,6 +575,41 @@ class Generator
         startBlock(end);
     }
 
+    void stmt(const Match &n)
+    {
+        std::string subject = genExpr(*n.subject);
+        Type type = n.subject->type;
+        std::string endLabel = label("match.end");
+        for (const MatchArm &arm : n.arms)
+        {
+            std::string bodyLabel = label("match.arm");
+            std::string nextLabel = label("match.next");
+            if (arm.isElse)
+                branchTo(bodyLabel);
+            else
+            {
+                std::string any;
+                for (const ExprPtr &pattern : arm.patterns)
+                {
+                    std::string value = genExpr(*pattern);
+                    std::string same =
+                        type == Type::String
+                            ? emit(compare(TokenKind::Eq, Type::Int,
+                                           emit("call i64 @nl_str_cmp(ptr " + subject + ", ptr " + value + ")"), "0"))
+                            : emit(compare(TokenKind::Eq, type, subject, value));
+                    any = any.empty() ? same : emit("or i1 " + any + ", " + same);
+                }
+                terminate("br i1 " + any + ", label %" + bodyLabel + ", label %" + nextLabel);
+            }
+            startBlock(bodyLabel);
+            genBlock(arm.body);
+            branchTo(endLabel);
+            startBlock(nextLabel);
+        }
+        branchTo(endLabel);
+        startBlock(endLabel);
+    }
+
     void stmt(const While &n)
     {
         std::string condLabel = label("while.cond");

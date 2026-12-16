@@ -163,6 +163,7 @@ class Parser
             case TokenKind::KwFunc:
             case TokenKind::KwIf:
             case TokenKind::KwWhile:
+            case TokenKind::KwMatch:
             case TokenKind::KwFor:
             case TokenKind::KwReturn:
             case TokenKind::KwBreak:
@@ -348,6 +349,37 @@ class Parser
         }
     }
 
+    StmtPtr parseMatch()
+    {
+        const Token &keyword = advance();
+        expect(TokenKind::LParen, "'('");
+        Match node;
+        node.subject = parseExpression();
+        expect(TokenKind::RParen, "')'");
+        expect(TokenKind::LBrace, "'{'");
+        while (!check(TokenKind::RBrace) && !check(TokenKind::Eof))
+        {
+            MatchArm arm;
+            if (match(TokenKind::KwElse))
+                arm.isElse = true;
+            else
+            {
+                do
+                {
+                    arm.patterns.push_back(parseExpression());
+                } while (match(TokenKind::Comma));
+            }
+            expect(TokenKind::FatArrow, "'=>'");
+            arm.body = parseBlock();
+            bool afterElse = !node.arms.empty() && node.arms.back().isElse;
+            node.arms.push_back(std::move(arm));
+            if (afterElse)
+                fail(peek(), "'else' must be the last arm of a match");
+        }
+        expect(TokenKind::RBrace, "'}'");
+        return makeStmt(keyword, std::move(node));
+    }
+
     StmtPtr parseEnum()
     {
         const Token &keyword = advance();
@@ -505,6 +537,8 @@ class Parser
             return parseIf();
         case TokenKind::KwWhile:
             return parseWhile();
+        case TokenKind::KwMatch:
+            return parseMatch();
         case TokenKind::KwFor:
             return parseFor();
         case TokenKind::KwReturn:

@@ -68,13 +68,13 @@ const std::pair<std::string_view, TokenKind> operators[] = {
     {">=", TokenKind::Ge},          {"&&", TokenKind::AndAnd},      {"||", TokenKind::OrOr},
     {"+=", TokenKind::PlusAssign},  {"-=", TokenKind::MinusAssign}, {"*=", TokenKind::StarAssign},
     {"/=", TokenKind::SlashAssign}, {"++", TokenKind::PlusPlus},    {"--", TokenKind::MinusMinus},
-    {"->", TokenKind::Arrow},       {"(", TokenKind::LParen},       {")", TokenKind::RParen},
-    {"{", TokenKind::LBrace},       {"}", TokenKind::RBrace},       {"[", TokenKind::LBracket},
-    {"]", TokenKind::RBracket},     {",", TokenKind::Comma},        {";", TokenKind::Semicolon},
-    {".", TokenKind::Dot},          {":", TokenKind::Colon},        {"+", TokenKind::Plus},
-    {"-", TokenKind::Minus},        {"*", TokenKind::Star},         {"/", TokenKind::Slash},
-    {"%", TokenKind::Percent},      {"=", TokenKind::Assign},       {"<", TokenKind::Lt},
-    {">", TokenKind::Gt},           {"!", TokenKind::Bang},
+    {"->", TokenKind::Arrow},       {"=>", TokenKind::FatArrow},    {"(", TokenKind::LParen},
+    {")", TokenKind::RParen},       {"{", TokenKind::LBrace},       {"}", TokenKind::RBrace},
+    {"[", TokenKind::LBracket},     {"]", TokenKind::RBracket},     {",", TokenKind::Comma},
+    {";", TokenKind::Semicolon},    {".", TokenKind::Dot},          {":", TokenKind::Colon},
+    {"+", TokenKind::Plus},         {"-", TokenKind::Minus},        {"*", TokenKind::Star},
+    {"/", TokenKind::Slash},        {"%", TokenKind::Percent},      {"=", TokenKind::Assign},
+    {"<", TokenKind::Lt},           {">", TokenKind::Gt},           {"!", TokenKind::Bang},
 };
 
 class Lexer

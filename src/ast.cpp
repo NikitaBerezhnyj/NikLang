@@ -250,6 +250,18 @@ class Printer
             block(*n.otherwise, d + 1);
         }
     }
+    void print(const Match &n, int d)
+    {
+        line(d) << "match " << str(*n.subject) << '\n';
+        for (const MatchArm &arm : n.arms)
+        {
+            std::string head = arm.isElse ? "else" : str(*arm.patterns[0]);
+            for (size_t i = 1; i < arm.patterns.size(); ++i)
+                head += ", " + str(*arm.patterns[i]);
+            line(d + 1) << head << " =>\n";
+            block(arm.body, d + 2);
+        }
+    }
     void print(const While &n, int d)
     {
         line(d) << "while " << str(*n.cond) << '\n';
