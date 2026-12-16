@@ -22,7 +22,7 @@ declare ptr @nl_int_to_str(i64)
 declare ptr @nl_float_to_str(double)
 declare ptr @nl_bool_to_str(i32)
 declare ptr @nl_char_to_str(i32)
-declare i32 @nl_str_eq(ptr, ptr)
+declare i64 @nl_str_cmp(ptr, ptr)
 declare ptr @nl_str_concat(ptr, ptr)
 declare i64 @nl_str_len(ptr)
 declare ptr @nl_substring(ptr, i64, i64)
@@ -601,8 +601,7 @@ class Generator
             return emit(arith(n.op, opType, l, r));
         if (opType == Type::String)
         {
-            std::string equal = emit("call i32 @nl_str_eq(ptr " + l + ", ptr " + r + ")");
-            return emit(std::string("icmp ") + (n.op == TokenKind::Eq ? "ne" : "eq") + " i32 " + equal + ", 0");
+            return emit(compare(n.op, Type::Int, emit("call i64 @nl_str_cmp(ptr " + l + ", ptr " + r + ")"), "0"));
         }
         return emit(compare(n.op, opType, l, r));
     }

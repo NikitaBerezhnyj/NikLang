@@ -133,9 +133,11 @@ char *nl_char_to_str(int value)
     return copy_string(buffer);
 }
 
-int nl_str_eq(const char *a, const char *b)
+// Compares bytes, so order follows UTF-8 code points.
+int64_t nl_str_cmp(const char *a, const char *b)
 {
-    return strcmp(a, b) == 0;
+    int result = strcmp(a, b);
+    return result < 0 ? -1 : result > 0;
 }
 
 char *nl_str_concat(const char *a, const char *b)

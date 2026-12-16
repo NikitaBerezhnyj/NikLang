@@ -359,7 +359,7 @@ class Analyzer
         case TokenKind::Gt:
         case TokenKind::Le:
         case TokenKind::Ge:
-            if (numeric)
+            if (numeric || (l == Type::String && r == Type::String))
                 return Type::Bool;
             break;
         case TokenKind::Eq:
