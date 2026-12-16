@@ -6,7 +6,7 @@
 // clang-format off
 #define TOKEN_KINDS(X)                                                              \
     X(Identifier) X(IntLiteral) X(FloatLiteral) X(StringLiteral) X(CharLiteral)     \
-    X(KwFunc) X(KwIf) X(KwElif) X(KwElse) X(KwWhile) X(KwFor) X(KwReturn)           \
+    X(KwFunc) X(KwIf) X(KwElif) X(KwElse) X(KwWhile) X(KwFor) X(KwReturn) X(KwBreak) X(KwContinue)           \
     X(KwTrue) X(KwFalse)                                                            \
     X(TypeInt) X(TypeFloat) X(TypeBool) X(TypeString) X(TypeChar) X(TypeVoid)       \
     X(LParen) X(RParen) X(LBrace) X(RBrace) X(LBracket) X(RBracket)                 \

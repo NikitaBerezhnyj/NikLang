@@ -167,6 +167,13 @@ struct Var
     Type type;
 };
 
+// Where break and continue jump to inside the innermost loop.
+struct Loop
+{
+    std::string breakTo;
+    std::string continueTo;
+};
+
 // The function being written: its own temporaries, labels and the entry block's allocas.
 struct Fn
 {
@@ -204,6 +211,7 @@ class Generator
     const Program &program_;
     Fn *fn_ = nullptr;
     std::vector<std::unordered_map<std::string, Var>> scopes_;
+    std::vector<Loop> loops_;
     std::unordered_map<std::string, std::string> stringIds_;
     std::string strings_;
     std::string globals_;
@@ -361,7 +369,9 @@ class Generator
         startBlock(condLabel);
         terminate("br i1 " + genExpr(*n.cond) + ", label %" + bodyLabel + ", label %" + endLabel);
         startBlock(bodyLabel);
+        loops_.push_back({endLabel, condLabel});
         genBlock(n.body);
+        loops_.pop_back();
         branchTo(condLabel);
         startBlock(endLabel);
     }
@@ -382,7 +392,9 @@ class Generator
         else
             terminate("br label %" + bodyLabel);
         startBlock(bodyLabel);
+        loops_.push_back({endLabel, stepLabel});
         genBlock(n.body);
+        loops_.pop_back();
         branchTo(stepLabel);
         startBlock(stepLabel);
         if (n.step)
@@ -391,6 +403,10 @@ class Generator
         startBlock(endLabel);
         scopes_.pop_back();
     }
+
+    void stmt(const Break &) { terminate("br label %" + loops_.back().breakTo); }
+
+    void stmt(const Continue &) { terminate("br label %" + loops_.back().continueTo); }
 
     void stmt(const Return &n)
     {

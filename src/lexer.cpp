@@ -19,11 +19,15 @@ namespace
 {
 
 const std::unordered_map<std::string_view, TokenKind> keywords = {
-    {"func", TokenKind::KwFunc},       {"if", TokenKind::KwIf},         {"elif", TokenKind::KwElif},
-    {"else", TokenKind::KwElse},       {"while", TokenKind::KwWhile},   {"for", TokenKind::KwFor},
-    {"return", TokenKind::KwReturn},   {"true", TokenKind::KwTrue},     {"false", TokenKind::KwFalse},
-    {"int", TokenKind::TypeInt},       {"float", TokenKind::TypeFloat}, {"bool", TokenKind::TypeBool},
-    {"string", TokenKind::TypeString}, {"char", TokenKind::TypeChar},   {"void", TokenKind::TypeVoid},
+    {"func", TokenKind::KwFunc},       {"if", TokenKind::KwIf},
+    {"elif", TokenKind::KwElif},       {"else", TokenKind::KwElse},
+    {"while", TokenKind::KwWhile},     {"for", TokenKind::KwFor},
+    {"break", TokenKind::KwBreak},     {"continue", TokenKind::KwContinue},
+    {"return", TokenKind::KwReturn},   {"true", TokenKind::KwTrue},
+    {"false", TokenKind::KwFalse},     {"int", TokenKind::TypeInt},
+    {"float", TokenKind::TypeFloat},   {"bool", TokenKind::TypeBool},
+    {"string", TokenKind::TypeString}, {"char", TokenKind::TypeChar},
+    {"void", TokenKind::TypeVoid},
 };
 
 // Two-character operators come first so that longest match wins.

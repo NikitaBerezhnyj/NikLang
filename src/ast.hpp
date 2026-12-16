@@ -127,6 +127,12 @@ struct Return
 {
     ExprPtr value; // null for a bare `return;`
 };
+struct Break
+{
+};
+struct Continue
+{
+};
 struct Param
 {
     Type type;
@@ -142,7 +148,7 @@ struct FuncDecl
 
 struct Stmt
 {
-    std::variant<VarDecl, ExprStmt, If, While, For, Return, Block, FuncDecl> node;
+    std::variant<VarDecl, ExprStmt, If, While, For, Return, Break, Continue, Block, FuncDecl> node;
     int line;
     int col;
 };

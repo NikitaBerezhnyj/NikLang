@@ -151,6 +151,8 @@ class Printer
         block(n.body, d + 1);
     }
     void print(const Return &n, int d) { line(d) << "return" << (n.value ? " " + str(*n.value) : "") << '\n'; }
+    void print(const Break &, int d) { line(d) << "break\n"; }
+    void print(const Continue &, int d) { line(d) << "continue\n"; }
     void print(const Block &n, int d)
     {
         line(d) << "block\n";

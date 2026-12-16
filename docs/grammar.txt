@@ -17,6 +17,8 @@ statement     : var_decl ";"
               | while_stmt
               | for_stmt
               | return_stmt
+              | "break" ";"
+              | "continue" ";"
               | block
               | expression ";"
 

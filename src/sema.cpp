@@ -94,6 +94,7 @@ class Analyzer
         {"toInt", {{Type::String}, Type::Int}},
         {"toFloat", {{Type::String}, Type::Float}},
     };
+    int loopDepth_ = 0;
     std::optional<Type> currentRet_; // set while checking a function body
 
     template <class Node> void error(const Node &at, std::string message)
@@ -191,7 +192,9 @@ class Analyzer
     void check(While &n, const Stmt &)
     {
         checkCondition(*n.cond);
+        ++loopDepth_;
         checkBlock(n.body);
+        --loopDepth_;
     }
 
     void check(For &n, const Stmt &)
@@ -203,8 +206,22 @@ class Analyzer
             checkCondition(*n.cond);
         if (n.step)
             checkExpr(*n.step);
+        ++loopDepth_;
         checkBlock(n.body);
+        --loopDepth_;
         scopes_.pop_back();
+    }
+
+    void check(Break &, const Stmt &s)
+    {
+        if (!loopDepth_)
+            error(s, "'break' outside of a loop");
+    }
+
+    void check(Continue &, const Stmt &s)
+    {
+        if (!loopDepth_)
+            error(s, "'continue' outside of a loop");
     }
 
     void check(Return &n, const Stmt &s)

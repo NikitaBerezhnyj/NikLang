@@ -158,6 +158,8 @@ class Parser
             case TokenKind::KwWhile:
             case TokenKind::KwFor:
             case TokenKind::KwReturn:
+            case TokenKind::KwBreak:
+            case TokenKind::KwContinue:
             case TokenKind::RBrace:
                 return;
             default:
@@ -256,6 +258,13 @@ class Parser
             return parseFor();
         case TokenKind::KwReturn:
             return parseReturn();
+        case TokenKind::KwBreak:
+        case TokenKind::KwContinue:
+        {
+            advance();
+            expect(TokenKind::Semicolon, "';'");
+            return token.kind == TokenKind::KwBreak ? makeStmt(token, Break{}) : makeStmt(token, Continue{});
+        }
         case TokenKind::LBrace:
             return makeStmt(token, parseBlock());
         case TokenKind::KwFunc:
