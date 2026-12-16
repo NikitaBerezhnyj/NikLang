@@ -1,0 +1,5 @@
+execute_process(COMMAND ${NIKLANG} ${INPUT} ${FLAG} OUTPUT_VARIABLE actual)
+file(READ ${EXPECTED} expected)
+if(NOT actual STREQUAL expected)
+  message(FATAL_ERROR "output differs from ${EXPECTED}:\n${actual}")
+endif()

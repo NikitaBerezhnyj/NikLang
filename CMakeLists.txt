@@ -4,7 +4,7 @@ project(NikLang CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_executable(niklang src/main.cpp)
+add_executable(niklang src/main.cpp src/lexer.cpp)
 target_compile_options(niklang PRIVATE -Wall -Wextra)
 
 enable_testing()
@@ -17,3 +17,14 @@ if(CLANG)
       -DSRC=${CMAKE_SOURCE_DIR} -DOUT=${CMAKE_BINARY_DIR}
       -P ${CMAKE_SOURCE_DIR}/test/smoke/run.cmake)
 endif()
+
+function(add_golden_test name input flag expected)
+  add_test(NAME ${name}
+    COMMAND ${CMAKE_COMMAND} -DNIKLANG=$<TARGET_FILE:niklang> -DINPUT=${CMAKE_SOURCE_DIR}/${input}
+      -DFLAG=${flag} -DEXPECTED=${CMAKE_SOURCE_DIR}/${expected} -P ${CMAKE_SOURCE_DIR}/test/run_golden.cmake)
+endfunction()
+
+foreach(name mainTest subTest_1 subTest_2 subTest_3 subTest_4)
+  add_golden_test(tokens_${name} test/${name}.nl -t test/golden/${name}.tokens)
+endforeach()
+add_golden_test(tokens_edge test/lexer/edge.nl -t test/golden/edge.tokens)

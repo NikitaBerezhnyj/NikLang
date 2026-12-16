@@ -1,0 +1,21 @@
+1:1 KwFunc func
+1:6 Identifier Test
+1:10 LParen (
+1:11 RParen )
+1:13 LBrace {
+2:5 TypeFloat float
+2:11 Identifier a
+2:13 Assign =
+2:15 FloatLiteral 04.02
+2:20 Semicolon ;
+2:22 Identifier print
+2:27 LParen (
+2:28 Identifier a
+2:29 RParen )
+2:30 Semicolon ;
+3:1 RBrace }
+5:1 Identifier Test
+5:5 LParen (
+5:6 RParen )
+5:7 Semicolon ;
+5:8 Eof 
