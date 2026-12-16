@@ -706,17 +706,17 @@ class Parser
     {
         const Token &keyword = advance();
         Try node{parseBlock(), {}, {}};
-        if (match(TokenKind::KwCatch))
+        while (match(TokenKind::KwCatch))
         {
             expect(TokenKind::LParen, "'('");
             Type type = parseType();
             std::string name = expect(TokenKind::Identifier, "a variable name").text;
             expect(TokenKind::RParen, "')'");
-            node.handler = CatchClause{type, name, parseBlock()};
+            node.handlers.push_back(CatchClause{type, name, parseBlock()});
         }
         if (match(TokenKind::KwFinally))
             node.finallyBody = parseBlock();
-        if (!node.handler && !node.finallyBody)
+        if (node.handlers.empty() && !node.finallyBody)
             fail(peek(), "'try' needs a 'catch' or a 'finally' block");
         return makeStmt(keyword, std::move(node));
     }

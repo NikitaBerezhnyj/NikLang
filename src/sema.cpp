@@ -113,7 +113,12 @@ bool returns(const Stmt &s)
     {
         if (attempt->finallyBody && returns(*attempt->finallyBody))
             return true;
-        return returns(attempt->body) && (!attempt->handler || returns(attempt->handler->body));
+        if (!returns(attempt->body))
+            return false;
+        for (const CatchClause &clause : attempt->handlers)
+            if (!returns(clause.body))
+                return false;
+        return true;
     }
     if (auto *block = std::get_if<Block>(&s.node))
         return returns(*block);
@@ -799,22 +804,33 @@ class Analyzer
 
     void check(Throw &n, const Stmt &)
     {
-        Type value = valueOf(*n.value, &Type::String);
-        if (value != Type::Error && value != Type::String)
-            error(*n.value, "'throw' needs a 'string' but got " + quote(value));
+        Type value = valueOf(*n.value);
+        if (value != Type::Error && value != Type::String && value.kind != TypeKind::Class)
+            error(*n.value, "'throw' needs a 'string' or an object but got " + quote(value));
     }
 
     void check(Try &n, const Stmt &s)
     {
         checkBlock(n.body);
-        if (n.handler)
+        std::vector<Type> handled;
+        for (CatchClause &clause : n.handlers)
         {
-            resolveType(n.handler->type, s);
-            if (n.handler->type != Type::String)
-                error(s, "'catch' can only receive a 'string' but declares " + quote(n.handler->type));
+            bool known = resolveType(clause.type, s);
+            if (known && clause.type != Type::String && clause.type.kind != TypeKind::Class)
+                error(s, "'catch' can receive a 'string' or an object but declares " + quote(clause.type));
+            else if (known)
+            {
+                for (const Type &earlier : handled)
+                    if (assignable(earlier, clause.type))
+                    {
+                        error(s, "this 'catch' is never reached, an earlier one already handles " + quote(clause.type));
+                        break;
+                    }
+                handled.push_back(clause.type);
+            }
             scopes_.emplace_back();
-            declareVar(n.handler->name, n.handler->type, s);
-            checkBlock(n.handler->body);
+            declareVar(clause.name, clause.type, s);
+            checkBlock(clause.body);
             scopes_.pop_back();
         }
         if (n.finallyBody)

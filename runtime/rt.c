@@ -18,6 +18,10 @@ __attribute__((constructor)) static void use_utf8_console(void)
 
 // The pending NikLang error, or NULL. Compiled code checks it after every call that can fail.
 char *nl_error;
+// -1 when the pending error is a string message, otherwise the class number of the thrown object.
+int64_t nl_error_tag;
+// Name of each class by class number, filled in by the compiled program so an uncaught object can be named.
+const char *const *nl_class_names;
 
 static void nl_uncaught_exit(const char *message)
 {
@@ -28,7 +32,11 @@ static void nl_uncaught_exit(const char *message)
 
 void nl_uncaught(void)
 {
-    nl_uncaught_exit(nl_error);
+    if (nl_error_tag < 0)
+        nl_uncaught_exit(nl_error);
+    char buffer[160];
+    snprintf(buffer, sizeof buffer, "uncaught %s", nl_class_names[nl_error_tag]);
+    nl_uncaught_exit(buffer);
 }
 
 // Records a catchable error. The caller returns a harmless dummy value and the generated code branches away.
@@ -39,6 +47,7 @@ static void raise(const char *format, ...)
     va_start(args, format);
     vsnprintf(buffer, sizeof buffer, format, args);
     va_end(args);
+    nl_error_tag = -1;
     size_t size = strlen(buffer) + 1;
     nl_error = malloc(size);
     if (!nl_error)

@@ -231,7 +231,7 @@ struct Match
 };
 struct Throw
 {
-    ExprPtr value; // a string
+    ExprPtr value; // a string or an object
 };
 struct CatchClause
 {
@@ -242,7 +242,7 @@ struct CatchClause
 struct Try
 {
     Block body;
-    std::optional<CatchClause> handler;
+    std::vector<CatchClause> handlers; // tried in order, the first whose type fits takes the error
     std::optional<Block> finallyBody;
 };
 struct Param

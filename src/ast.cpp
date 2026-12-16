@@ -279,10 +279,10 @@ class Printer
     {
         line(d) << "try\n";
         block(n.body, d + 1);
-        if (n.handler)
+        for (const CatchClause &clause : n.handlers)
         {
-            line(d) << "catch " << typeName(n.handler->type) << ' ' << n.handler->name << '\n';
-            block(n.handler->body, d + 1);
+            line(d) << "catch " << typeName(clause.type) << ' ' << clause.name << '\n';
+            block(clause.body, d + 1);
         }
         if (n.finallyBody)
         {

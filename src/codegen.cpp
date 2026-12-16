@@ -31,6 +31,8 @@ declare ptr @nl_substring(ptr, i64, i64)
 declare i64 @nl_index_of(ptr, ptr)
 declare ptr @nl_repeat(ptr, i64)
 @nl_error = external global ptr
+@nl_error_tag = external global i64
+@nl_class_names = external global ptr
 declare void @nl_uncaught()
 declare ptr @nl_object_new(i64, i64)
 declare ptr @nl_list_new(i64, i64, i64)
@@ -285,6 +287,13 @@ class Generator
                 genStmt(*item);
         }
         terminate("ret i32 0");
+        std::string names;
+        for (size_t t = 0; t < classesByTag_.size(); ++t)
+            names += std::string(t ? ", " : "") + "ptr " +
+                     stringConstant(classesByTag_[t].substr(classesByTag_[t].rfind('.') + 1));
+        globals_ +=
+            "@nl.classnames = private constant [" + std::to_string(classesByTag_.size()) + " x ptr] [" + names + "]\n";
+        globalInit_ = "  store ptr @nl.classnames, ptr @nl_class_names\n" + globalInit_;
         if (mainFn.propagates)
             mainFn.body += "propagate:\n  call void @nl_uncaught()\n  ret i32 1\n";
 
@@ -393,6 +402,7 @@ class Generator
     void raiseConstant(const std::string &message)
     {
         line("store ptr " + stringConstant(message) + ", ptr @nl_error");
+        line("store i64 -1, ptr @nl_error_tag");
         terminate("br label %" + handler());
     }
 
@@ -668,37 +678,53 @@ class Generator
 
     void stmt(const Throw &n)
     {
-        line("store ptr " + genExpr(*n.value) + ", ptr @nl_error");
+        std::string value = genExpr(*n.value);
+        if (n.value->type != Type::String)
+            checkObject(value);
+        std::string tag = n.value->type == Type::String ? "-1" : emit("load i64, ptr " + value);
+        line("store ptr " + value + ", ptr @nl_error");
+        line("store i64 " + tag + ", ptr @nl_error_tag");
         terminate("br label %" + handler());
     }
 
     void stmt(const Try &n)
     {
         std::string end = label("try.end");
-        std::string catchLabel = n.handler ? label("catch") : "";
+        std::string catchLabel = !n.handlers.empty() ? label("catch") : "";
         std::string unwindLabel = n.finallyBody ? label("finally.unwind") : "";
         if (n.finallyBody)
             finallies_.push_back({&*n.finallyBody, handlers_.size()});
 
-        handlers_.push_back(n.handler ? catchLabel : unwindLabel);
+        handlers_.push_back(!n.handlers.empty() ? catchLabel : unwindLabel);
         genBlock(n.body);
         handlers_.pop_back();
         leaveTry(n, end);
 
-        if (n.handler)
+        if (!n.handlers.empty())
         {
             startBlock(catchLabel);
-            std::string message = emit("load ptr, ptr @nl_error");
-            line("store ptr null, ptr @nl_error");
-            scopes_.emplace_back();
-            declare(n.handler->name, n.handler->type, message);
             if (n.finallyBody)
                 handlers_.push_back(unwindLabel);
-            genBlock(n.handler->body);
+            std::string tag = emit("load i64, ptr @nl_error_tag");
+            for (const CatchClause &clause : n.handlers)
+            {
+                std::string bodyLabel = label("catch.body");
+                std::string nextLabel = label("catch.next");
+                terminate("br i1 " + catchMatches(clause.type, tag) + ", label %" + bodyLabel + ", label %" +
+                          nextLabel);
+                startBlock(bodyLabel);
+                std::string value = emit("load ptr, ptr @nl_error");
+                line("store ptr null, ptr @nl_error");
+                scopes_.emplace_back();
+                declare(clause.name, clause.type, value);
+                genBlock(clause.body);
+                scopes_.pop_back();
+                leaveTry(n, end);
+                startBlock(nextLabel);
+            }
+            terminate("br label %" + handler()); // no clause wants this error: it keeps travelling outwards
             if (n.finallyBody)
                 handlers_.pop_back();
-            scopes_.pop_back();
-            leaveTry(n, end);
         }
 
         if (n.finallyBody)
@@ -707,16 +733,32 @@ class Generator
             // unless the finally body raised a new one.
             startBlock(unwindLabel);
             std::string pending = emit("load ptr, ptr @nl_error");
+            std::string pendingTag = emit("load i64, ptr @nl_error_tag");
             line("store ptr null, ptr @nl_error");
             runFinallies(finallies_.size() - 1);
             std::string current = emit("load ptr, ptr @nl_error");
+            std::string currentTag = emit("load i64, ptr @nl_error_tag");
             std::string clean = emit("icmp eq ptr " + current + ", null");
             line("store ptr " + emit("select i1 " + clean + ", ptr " + pending + ", ptr " + current) +
                  ", ptr @nl_error");
+            line("store i64 " + emit("select i1 " + clean + ", i64 " + pendingTag + ", i64 " + currentTag) +
+                 ", ptr @nl_error_tag");
             finallies_.pop_back();
             terminate("br label %" + handler());
         }
         startBlock(end);
+    }
+
+    // True when the error in flight, whose tag is -1 for a string or the class number of an object, fits the clause.
+    std::string catchMatches(const Type &type, const std::string &tag)
+    {
+        if (type == Type::String)
+            return emit("icmp eq i64 " + tag + ", -1");
+        std::string any = "false";
+        for (size_t t = 0; t < classesByTag_.size(); ++t)
+            if (!classes_.at(classesByTag_[t]).decl->isInterface && isSubtype(classesByTag_[t], type.name))
+                any = emit("or i1 " + any + ", " + emit("icmp eq i64 " + tag + ", " + std::to_string(t)));
+        return any;
     }
 
     // The normal way out of the try body or the catch body: run the finally body, then continue after the statement.
