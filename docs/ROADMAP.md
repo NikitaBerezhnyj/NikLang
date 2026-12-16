@@ -18,8 +18,10 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done. Order below is a 
 ## Needed to write real programs
 
 - [x] Strings: `+`, `+=`, template literals, `len`, `substring`, `indexOf`, `repeat`
-- [ ] Strings: indexing `s[i]`, ordering comparison `<` `>`; Unicode-aware length and indexing (`len` counts bytes today)
-- [ ] Arrays / lists, then maps
+- [x] Strings: read-only indexing `s[i]` (a byte)
+- [ ] Strings: ordering comparison `<` `>`; Unicode-aware length and indexing (`len` and `s[i]` work on bytes today)
+- [x] Arrays and lists: `int[3]`, `int[]`, nested, `len`, `push`, `pop`, bounds-checked indexing
+- [ ] Maps (need types with parameters first); memory is never freed yet (reference counting later)
 - [ ] Type inference for locals (`let x = 5;`)
 - [ ] Errors: try / catch / finally via a runtime error flag checked after calls; runtime errors
       (division by zero, bad conversion, index out of range) become catchable

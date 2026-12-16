@@ -8,7 +8,8 @@ function_decl : "func" IDENT "(" [ params ] ")" [ "->" ( type | "void" ) ] block
 params        : param { "," param }
 param         : type IDENT
 
-type          : "int" | "float" | "bool" | "string" | "char"
+type          : base_type { "[" [ INT ] "]" }
+base_type     : "int" | "float" | "bool" | "string" | "char"
 
 block         : "{" { statement } "}"
 
@@ -37,9 +38,10 @@ comparison    : term { ( "<" | ">" | "<=" | ">=" ) term }
 term          : factor { ( "+" | "-" ) factor }
 factor        : unary { ( "*" | "/" | "%" ) unary }
 unary         : ( "-" | "!" ) unary | postfix
-postfix       : primary { "(" [ arguments ] ")" | "++" | "--" }
+postfix       : primary { "(" [ arguments ] ")" | "[" expression "]" | "++" | "--" }
 arguments     : expression { "," expression }
-primary       : INT | FLOAT | STRING | CHAR | template | "true" | "false" | IDENT | "(" expression ")"
+primary       : INT | FLOAT | STRING | CHAR | template | array_literal | "true" | "false" | IDENT | "(" expression ")"
+array_literal : "[" [ expression { "," expression } ] "]"
 template      : "`" { TEMPLATE_TEXT | "${" expression "}" } "`"
 
 Notes
@@ -48,7 +50,14 @@ Notes
   - Built-in string functions: len(s) (length in bytes), substring(s, start, count), indexOf(s, needle) (-1 if absent),
     repeat(s, times).
   - print, input are ordinary functions provided by the runtime, not keywords.
-  - The left side of an assignment, ++ and -- must be an identifier (checked after parsing).
+  - int[3] is a fixed-length array, int[] a list that grows with push and shrinks with pop. The leftmost bracket is the
+    outermost: int[2][] is an array of two lists. Arrays and lists are references: int[] b = a; and passing one to a
+    function share the same data. == does not compare them.
+  - The type of [ ... ] comes from where it is used: int[3] a = [1, 2, 3]; is an array, int[] a = [1, 2, 3]; a list, and
+    float[] f = [1, 2.5]; converts each element. Without a declared type it is a list of the first element's type.
+  - len(x) works on strings, arrays and lists; push(list, x) and pop(list) only on lists. Out-of-range indexes and pop
+    on an empty list stop the program with a runtime error. s[i] reads one byte of a string as a char and is read-only.
+  - The left side of an assignment, ++ and -- must be an identifier or an element a[i] (checked after parsing).
   - A call target must be an identifier (checked after parsing).
 
 Defaults
