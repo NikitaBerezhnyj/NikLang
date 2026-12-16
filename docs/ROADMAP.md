@@ -23,9 +23,9 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, v0.2.0 (strings, 
 - [ ] Strings: Unicode-aware length and indexing (`len` and `s[i]` work on bytes today)
 - [x] Arrays and lists: `int[3]`, `int[]`, nested, `len`, `push`, `pop`, bounds-checked indexing
 - [ ] Maps (need types with parameters first); memory is never freed yet (reference counting later)
-- [ ] Type inference for locals (`let x = 5;`)
+- [ ] Type inference for locals: `var x = 5;` (needs a value; `var p = null;` is an error)
 - [x] Errors: `throw` a string, `try` / `catch (string e)` / `finally`; runtime errors are catchable
-- [ ] Error values richer than a string (a type with fields, once structs exist); several `catch` clauses by type
+- [ ] Error values richer than a string: an `Error` class with fields, `throw` any object, several `catch` clauses by type
 - [x] Classes with fields, methods and `null`
 - [ ] Enums, `match`
 - [ ] Object-oriented programming: `extends`, `override`, `super`, `interface`, `private` / `public`, constructors
@@ -52,8 +52,12 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, v0.2.0 (strings, 
   bounds-checked indexing with a readable runtime error. Released when all of that works on the three platforms.
 - **v0.3.0, structure (done).** Errors (`throw`, `try` / `catch` / `finally`, catchable runtime errors; done), `const`,
   classes, modules (`import` / `export`), `extern func` and `std/math`.
-- **v0.4.0, object-oriented programming.** Inheritance, `override`, interfaces, access modifiers, constructors.
-- Maps wait until the language has a way to write types with parameters.
+- **v0.4.0, object-oriented programming.** `var`, inheritance (`extends`, `override`, `super`), interfaces,
+  `private` / `public`, constructors. `var` goes first because it is small and independent.
+- **v0.5.0, types.** Enums and `match`, maps (this needs types with parameters), `for (x in list)`, and error values
+  richer than a string: `catch` by type is only useful once classes can inherit, so it comes after v0.4.0.
+  Maps may move to v0.6.0 if parameterized types turn out to be a release of their own.
+- After that: memory management (reference counting), Unicode-aware strings, file I/O, lambdas.
 
 ## Arrays and lists (decided)
 
