@@ -51,9 +51,15 @@ std::string typeName(const Type &type)
     case TypeKind::Error:
         return "<error>";
     case TypeKind::Array:
-        return typeName(*type.elem) + "[" + std::to_string(type.length) + "]";
     case TypeKind::List:
-        return typeName(*type.elem) + "[]";
+    {
+        // The leftmost bracket is the outermost: int[2][] is an array of two lists.
+        std::string brackets;
+        const Type *t = &type;
+        for (; t->kind == TypeKind::Array || t->kind == TypeKind::List; t = t->elem.get())
+            brackets += t->kind == TypeKind::Array ? "[" + std::to_string(t->length) + "]" : "[]";
+        return typeName(*t) + brackets;
+    }
     }
     return "?";
 }
@@ -99,11 +105,22 @@ std::string str(const Binary &n)
 }
 std::string str(const Assign &n)
 {
-    return "(" + std::string(operatorText(n.op)) + " " + n.target + " " + str(*n.value) + ")";
+    return "(" + std::string(operatorText(n.op)) + " " + str(*n.target) + " " + str(*n.value) + ")";
 }
 std::string str(const IncDec &n)
 {
-    return "(" + n.target + std::string(operatorText(n.op)) + ")";
+    return "(" + str(*n.target) + std::string(operatorText(n.op)) + ")";
+}
+std::string str(const ArrayLit &n)
+{
+    std::string s = "(list";
+    for (const ExprPtr &elem : n.elems)
+        s += " " + str(*elem);
+    return s + ")";
+}
+std::string str(const Index &n)
+{
+    return "(index " + str(*n.base) + " " + str(*n.index) + ")";
 }
 std::string str(const Template &n)
 {

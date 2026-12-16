@@ -77,13 +77,22 @@ struct Binary
 struct Assign
 {
     TokenKind op;
-    std::string target;
+    ExprPtr target; // Ident or Index
     ExprPtr value;
 };
 struct IncDec
 {
     TokenKind op;
-    std::string target;
+    ExprPtr target; // Ident or Index
+};
+struct ArrayLit
+{
+    std::vector<ExprPtr> elems;
+};
+struct Index
+{
+    ExprPtr base;
+    ExprPtr index;
 };
 // `text ${expr} text`: the parts are joined as strings; text parts are StringLit nodes.
 struct Template
@@ -98,7 +107,8 @@ struct Call
 
 struct Expr
 {
-    std::variant<IntLit, FloatLit, StringLit, CharLit, BoolLit, Ident, Unary, Binary, Assign, IncDec, Template, Call>
+    std::variant<IntLit, FloatLit, StringLit, CharLit, BoolLit, Ident, Unary, Binary, Assign, IncDec, Template,
+                 ArrayLit, Index, Call>
         node;
     int line;
     int col;

@@ -56,6 +56,11 @@ bool isAssignOp(TokenKind kind)
     return infixInfo(kind) && infixInfo(kind)->lbp == 1;
 }
 
+bool isAssignable(const Expr &expr)
+{
+    return std::holds_alternative<Ident>(expr.node) || std::holds_alternative<Index>(expr.node);
+}
+
 bool isTypeToken(TokenKind kind)
 {
     return kind == TokenKind::TypeInt || kind == TokenKind::TypeFloat || kind == TokenKind::TypeBool ||
@@ -170,7 +175,39 @@ class Parser
         }
     }
 
+    // int, int[3] (fixed array), int[] (list). In int[2][] the leftmost bracket is the outermost:
+    // an array of two lists of int.
     Type parseType()
+    {
+        Type type = parseBaseType();
+        std::vector<long long> dimensions; // 0 means a list
+        while (match(TokenKind::LBracket))
+        {
+            if (match(TokenKind::RBracket))
+            {
+                dimensions.push_back(0);
+                continue;
+            }
+            const Token &length = expect(TokenKind::IntLiteral, "an array length or ']'");
+            long long value = 0;
+            try
+            {
+                value = std::stoll(length.text);
+            }
+            catch (const std::out_of_range &)
+            {
+            }
+            if (value <= 0)
+                fail(length, "array length must be a positive number");
+            expect(TokenKind::RBracket, "']'");
+            dimensions.push_back(value);
+        }
+        for (size_t i = dimensions.size(); i-- > 0;)
+            type = dimensions[i] ? Type::array(std::move(type), dimensions[i]) : Type::list(std::move(type));
+        return type;
+    }
+
+    Type parseBaseType()
     {
         const Token &token = peek();
         switch (token.kind)
@@ -368,10 +405,9 @@ class Parser
             ExprPtr rhs = parseExpression(info->rightAssoc ? info->lbp : info->lbp + 1);
             if (isAssignOp(op.kind))
             {
-                auto *target = std::get_if<Ident>(&lhs->node);
-                if (!target)
-                    fail(op, "left side of '" + op.text + "' must be a variable");
-                lhs = makeExpr(op, Assign{op.kind, target->name, std::move(rhs)});
+                if (!isAssignable(*lhs))
+                    fail(op, "left side of '" + op.text + "' must be a variable or an element");
+                lhs = makeExpr(op, Assign{op.kind, std::move(lhs), std::move(rhs)});
             }
             else
             {
@@ -415,13 +451,21 @@ class Parser
                 expect(TokenKind::RParen, "')'");
                 expr = makeExpr(expr->line, expr->col, std::move(call));
             }
+            else if (token.kind == TokenKind::LBracket)
+            {
+                advance();
+                ExprPtr index = parseExpression();
+                expect(TokenKind::RBracket, "']'");
+                int line = expr->line, col = expr->col;
+                expr = makeExpr(line, col, Index{std::move(expr), std::move(index)});
+            }
             else if (token.kind == TokenKind::PlusPlus || token.kind == TokenKind::MinusMinus)
             {
-                auto *target = std::get_if<Ident>(&expr->node);
-                if (!target)
-                    fail(token, "operand of '" + token.text + "' must be a variable");
+                if (!isAssignable(*expr))
+                    fail(token, "operand of '" + token.text + "' must be a variable or an element");
                 advance();
-                expr = makeExpr(expr->line, expr->col, IncDec{token.kind, target->name});
+                int line = expr->line, col = expr->col;
+                expr = makeExpr(line, col, IncDec{token.kind, std::move(expr)});
             }
             else
             {
@@ -478,6 +522,20 @@ class Parser
             return makeExpr(token, StringLit{token.text});
         case TokenKind::TemplateStart:
             return parseTemplate();
+        case TokenKind::LBracket:
+        {
+            advance();
+            ArrayLit literal;
+            if (!check(TokenKind::RBracket))
+            {
+                do
+                {
+                    literal.elems.push_back(parseExpression());
+                } while (match(TokenKind::Comma));
+            }
+            expect(TokenKind::RBracket, "']'");
+            return makeExpr(token, std::move(literal));
+        }
         case TokenKind::CharLiteral:
             advance();
             return makeExpr(token, CharLit{token.text[0]});

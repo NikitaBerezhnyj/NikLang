@@ -1,5 +1,6 @@
 #include "sema.hpp"
 
+#include <algorithm>
 #include <optional>
 #include <unordered_map>
 
@@ -16,6 +17,11 @@ struct FuncSig
 bool isNumeric(Type t)
 {
     return t == Type::Int || t == Type::Float;
+}
+
+bool isScalar(const Type &t)
+{
+    return t.kind != TypeKind::Array && t.kind != TypeKind::List;
 }
 
 bool assignable(Type to, Type from)
@@ -87,13 +93,16 @@ class Analyzer
     Program &program_;
     std::vector<Diagnostic> errors_;
     std::vector<std::unordered_map<std::string, Type>> scopes_;
+    std::optional<Type> expected_; // type the enclosing context wants for the expression being checked
     std::unordered_map<std::string, FuncSig> funcs_ = {
         {"print", {{}, Type::Void, true}},
         {"toString", {{}, Type::String, true}},
         {"input", {{}, Type::String}},
         {"toInt", {{Type::String}, Type::Int}},
         {"toFloat", {{Type::String}, Type::Float}},
-        {"len", {{Type::String}, Type::Int}},
+        {"len", {{}, Type::Int, true}},
+        {"push", {{}, Type::Void, true}},
+        {"pop", {{}, Type::Void, true}},
         {"substring", {{Type::String, Type::Int, Type::Int}, Type::String}},
         {"indexOf", {{Type::String, Type::String}, Type::Int}},
         {"repeat", {{Type::String, Type::Int}, Type::String}},
@@ -173,7 +182,7 @@ class Analyzer
     {
         if (n.init)
         {
-            Type init = valueOf(*n.init);
+            Type init = valueOf(*n.init, &n.type);
             if (init != Type::Error && !assignable(n.type, init))
                 error(*n.init, "cannot assign " + quote(init) + " to '" + n.name + "' of type " + quote(n.type));
         }
@@ -232,7 +241,7 @@ class Analyzer
     {
         std::optional<Type> value;
         if (n.value)
-            value = valueOf(*n.value);
+            value = valueOf(*n.value, currentRet_ ? &*currentRet_ : nullptr);
         if (!currentRet_)
         {
             error(s, "'return' outside of a function");
@@ -267,17 +276,20 @@ class Analyzer
             error(s, "function '" + n.name + "' might not return a value");
     }
 
-    Type checkExpr(Expr &e)
+    Type checkExpr(Expr &e, const Type *expected = nullptr)
     {
+        expected_.reset();
+        if (expected)
+            expected_ = *expected;
         Type type = std::visit([&](auto &node) { return infer(node, e); }, e.node);
         e.type = type;
         return type;
     }
 
     // Like checkExpr, but the expression must produce a value.
-    Type valueOf(Expr &e)
+    Type valueOf(Expr &e, const Type *expected = nullptr)
     {
-        Type type = checkExpr(e);
+        Type type = checkExpr(e, expected);
         if (type == Type::Void)
         {
             error(e, "expression has no value");
@@ -351,7 +363,7 @@ class Analyzer
             break;
         case TokenKind::Eq:
         case TokenKind::NotEq:
-            if (numeric || l == r)
+            if (numeric || (l == r && isScalar(l)))
                 return Type::Bool;
             break;
         case TokenKind::AndAnd:
@@ -366,38 +378,133 @@ class Analyzer
         return Type::Error;
     }
 
+    static std::string targetName(const Expr &target)
+    {
+        auto *id = std::get_if<Ident>(&target.node);
+        return id ? "'" + id->name + "'" : "an element";
+    }
+
+    // String elements are read-only: string literals live in constant memory.
+    bool writable(const Expr &target)
+    {
+        auto *index = std::get_if<Index>(&target.node);
+        if (index && index->base->type == Type::String)
+        {
+            error(target, "cannot modify a character of a string, strings are read-only");
+            return false;
+        }
+        return true;
+    }
+
+    Type infer(Index &n, const Expr &e)
+    {
+        Type base = valueOf(*n.base);
+        Type index = valueOf(*n.index);
+        if (index != Type::Error && index != Type::Int)
+            error(*n.index, "index must be 'int' but is " + quote(index));
+        if (base == Type::Error)
+            return Type::Error;
+        if (base == Type::String)
+            return Type::Char;
+        if (base.kind == TypeKind::Array || base.kind == TypeKind::List)
+            return *base.elem;
+        error(e, "cannot index a value of type " + quote(base));
+        return Type::Error;
+    }
+
+    Type infer(ArrayLit &n, const Expr &e)
+    {
+        std::optional<Type> expected = expected_;
+        bool fixed = expected && expected->kind == TypeKind::Array;
+        std::optional<Type> elem;
+        if (fixed || (expected && expected->kind == TypeKind::List))
+            elem = *expected->elem;
+        if (fixed && static_cast<long long>(n.elems.size()) != expected->length)
+            error(e, "an array of length " + std::to_string(expected->length) +
+                         " needs exactly that many elements, got " + std::to_string(n.elems.size()));
+        for (ExprPtr &x : n.elems)
+        {
+            Type t = valueOf(*x, elem ? &*elem : nullptr);
+            if (t == Type::Error)
+                continue;
+            if (!elem)
+                elem = t;
+            else if (!assignable(*elem, t))
+                error(*x, "element must be " + quote(*elem) + " but is " + quote(t));
+        }
+        if (fixed)
+            return *expected;
+        if (!elem)
+        {
+            error(e, "cannot tell the element type of an empty list here; write it as a typed declaration, "
+                     "like int[] xs = [];");
+            return Type::Error;
+        }
+        return Type::list(*elem);
+    }
+
     Type infer(Assign &n, const Expr &e)
     {
-        Type value = valueOf(*n.value);
-        const Type *target = variable(n.target, e);
-        if (!target || value == Type::Error)
+        Type target = checkExpr(*n.target);
+        Type value = valueOf(*n.value, n.op == TokenKind::Assign ? &target : nullptr);
+        if (target == Type::Error || value == Type::Error || !writable(*n.target))
             return Type::Error;
         if (n.op == TokenKind::Assign)
         {
-            if (!assignable(*target, value))
-                error(e, "cannot assign " + quote(value) + " to '" + n.target + "' of type " + quote(*target));
+            if (!assignable(target, value))
+                error(e,
+                      "cannot assign " + quote(value) + " to " + targetName(*n.target) + " of type " + quote(target));
         }
-        else if (n.op == TokenKind::PlusAssign && *target == Type::String && value == Type::String)
+        else if (n.op == TokenKind::PlusAssign && target == Type::String && value == Type::String)
         {
         }
-        else if (!isNumeric(*target) || !isNumeric(value) || !assignable(*target, arithmetic(*target, value)))
+        else if (!isNumeric(target) || !isNumeric(value) || !assignable(target, arithmetic(target, value)))
         {
-            error(e, "operator " + quote(n.op) + " cannot be applied to " + quote(*target) + " and " + quote(value));
+            error(e, "operator " + quote(n.op) + " cannot be applied to " + quote(target) + " and " + quote(value));
         }
-        return *target;
+        return target;
     }
 
     Type infer(IncDec &n, const Expr &e)
     {
-        const Type *target = variable(n.target, e);
-        if (!target)
+        Type target = checkExpr(*n.target);
+        if (target == Type::Error || !writable(*n.target))
             return Type::Error;
-        if (!isNumeric(*target))
+        if (!isNumeric(target))
         {
-            error(e, "operator " + quote(n.op) + " cannot be applied to " + quote(*target));
+            error(e, "operator " + quote(n.op) + " cannot be applied to " + quote(target));
             return Type::Error;
         }
-        return *target;
+        return target;
+    }
+
+    // Built-ins whose signature depends on the argument types.
+    Type inferGeneric(const Call &n, const Expr &e, const std::vector<Type> &args)
+    {
+        static const std::unordered_map<std::string, size_t> arity = {
+            {"toString", 1}, {"len", 1}, {"push", 2}, {"pop", 1}};
+        auto required = arity.find(n.callee);
+        if (required != arity.end() && args.size() != required->second)
+        {
+            error(e, "'" + n.callee + "' expects " + std::to_string(required->second) + " argument(s) but got " +
+                         std::to_string(args.size()));
+            return Type::Error;
+        }
+        if (std::find(args.begin(), args.end(), Type::Error) != args.end())
+            return n.callee == "pop" || n.callee == "len" ? Type::Error : funcs_.at(n.callee).ret;
+        if (n.callee == "len" && args[0] != Type::String && isScalar(args[0]))
+        {
+            error(e, "'len' expects a string, an array or a list but got " + quote(args[0]));
+            return Type::Error;
+        }
+        if ((n.callee == "push" || n.callee == "pop") && args[0].kind != TypeKind::List)
+        {
+            error(*n.args[0], "'" + n.callee + "' needs a list (like int[]) but got " + quote(args[0]));
+            return Type::Error;
+        }
+        if (n.callee == "push" && !assignable(*args[0].elem, args[1]))
+            error(*n.args[1], "cannot push " + quote(args[1]) + " into " + quote(args[0]));
+        return n.callee == "pop" ? *args[0].elem : funcs_.at(n.callee).ret;
     }
 
     Type infer(Call &n, const Expr &e)
@@ -414,15 +521,18 @@ class Analyzer
 
         const FuncSig &sig = it->second;
         std::vector<Type> argTypes;
-        for (ExprPtr &arg : n.args)
-            argTypes.push_back(valueOf(*arg));
+        for (size_t i = 0; i < n.args.size(); ++i)
+        {
+            const Type *expected = nullptr;
+            if (!sig.anyArgs && i < sig.params.size())
+                expected = &sig.params[i];
+            else if (n.callee == "push" && i == 1 && argTypes[0].kind == TypeKind::List)
+                expected = argTypes[0].elem.get();
+            argTypes.push_back(valueOf(*n.args[i], expected));
+        }
 
         if (sig.anyArgs)
-        {
-            if (n.callee == "toString" && n.args.size() != 1)
-                error(e, "'toString' expects 1 argument but got " + std::to_string(n.args.size()));
-            return sig.ret;
-        }
+            return inferGeneric(n, e, argTypes);
         if (n.args.size() != sig.params.size())
         {
             error(e, "function '" + n.callee + "' expects " + std::to_string(sig.params.size()) +

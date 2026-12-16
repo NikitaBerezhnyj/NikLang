@@ -20,6 +20,7 @@ static void panic(const char *format, ...)
 {
     va_list args;
     va_start(args, format);
+    fflush(stdout);
     fputs("runtime error: ", stderr);
     vfprintf(stderr, format, args);
     fputc('\n', stderr);
@@ -179,4 +180,132 @@ char *nl_repeat(const char *text, int64_t times)
         memcpy(result + length * (size_t)i, text, length);
     result[length * (size_t)times] = '\0';
     return result;
+}
+
+// Arrays and lists share one layout. A fixed array simply never calls push or pop.
+typedef struct
+{
+    int64_t length;
+    int64_t capacity;
+    int64_t elem_size;
+    int64_t kind; // 0 int, 1 float, 2 bool, 3 char, 4 string, 5 nested array or list
+    char *data;
+} NlList;
+
+NlList *nl_list_new(int64_t length, int64_t elem_size, int64_t kind)
+{
+    NlList *list = nl_alloc(sizeof *list);
+    list->length = length;
+    list->capacity = length;
+    list->elem_size = elem_size;
+    list->kind = kind;
+    list->data = nl_alloc((size_t)(length * elem_size) + 1);
+    memset(list->data, 0, (size_t)(length * elem_size) + 1);
+    return list;
+}
+
+void *nl_elem(NlList *list, int64_t index)
+{
+    if (index < 0 || index >= list->length)
+        panic("index %lld out of range for length %lld", (long long)index, (long long)list->length);
+    return list->data + index * list->elem_size;
+}
+
+int64_t nl_list_len(NlList *list)
+{
+    return list->length;
+}
+
+void *nl_list_push(NlList *list)
+{
+    if (list->length == list->capacity)
+    {
+        int64_t capacity = list->capacity ? list->capacity * 2 : 4;
+        char *data = nl_alloc((size_t)(capacity * list->elem_size));
+        memcpy(data, list->data, (size_t)(list->length * list->elem_size));
+        list->data = data;
+        list->capacity = capacity;
+    }
+    return list->data + list->length++ * list->elem_size;
+}
+
+void *nl_list_pop(NlList *list)
+{
+    if (list->length == 0)
+        panic("pop from an empty list");
+    return list->data + --list->length * list->elem_size;
+}
+
+char nl_str_at(const char *text, int64_t index)
+{
+    int64_t length = (int64_t)strlen(text);
+    if (index < 0 || index >= length)
+        panic("index %lld out of range for string of length %lld", (long long)index, (long long)length);
+    return text[index];
+}
+
+typedef struct
+{
+    char *text;
+    size_t length;
+    size_t capacity;
+} Buffer;
+
+static void buffer_add(Buffer *buffer, const char *text)
+{
+    size_t size = strlen(text);
+    if (buffer->length + size + 1 > buffer->capacity)
+    {
+        size_t capacity = (buffer->length + size + 1) * 2;
+        char *grown = nl_alloc(capacity);
+        memcpy(grown, buffer->text, buffer->length);
+        buffer->text = grown;
+        buffer->capacity = capacity;
+    }
+    memcpy(buffer->text + buffer->length, text, size + 1);
+    buffer->length += size;
+}
+
+static void list_to_buffer(const NlList *list, Buffer *buffer)
+{
+    buffer_add(buffer, "[");
+    for (int64_t i = 0; i < list->length; ++i)
+    {
+        if (i)
+            buffer_add(buffer, ", ");
+        const char *item = list->data + i * list->elem_size;
+        switch (list->kind)
+        {
+        case 0:
+            buffer_add(buffer, nl_int_to_str(*(const int64_t *)item));
+            break;
+        case 1:
+            buffer_add(buffer, nl_float_to_str(*(const double *)item));
+            break;
+        case 2:
+            buffer_add(buffer, *item ? "true" : "false");
+            break;
+        case 3:
+            buffer_add(buffer, "'");
+            buffer_add(buffer, nl_char_to_str(*item));
+            buffer_add(buffer, "'");
+            break;
+        case 4:
+            buffer_add(buffer, "\"");
+            buffer_add(buffer, *(const char *const *)item);
+            buffer_add(buffer, "\"");
+            break;
+        default:
+            list_to_buffer(*(const NlList *const *)item, buffer);
+        }
+    }
+    buffer_add(buffer, "]");
+}
+
+char *nl_list_to_str(const NlList *list)
+{
+    Buffer buffer = {nl_alloc(16), 0, 16};
+    buffer.text[0] = '\0';
+    list_to_buffer(list, &buffer);
+    return buffer.text;
 }

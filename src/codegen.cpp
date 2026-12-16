@@ -28,6 +28,13 @@ declare i64 @nl_str_len(ptr)
 declare ptr @nl_substring(ptr, i64, i64)
 declare i64 @nl_index_of(ptr, ptr)
 declare ptr @nl_repeat(ptr, i64)
+declare ptr @nl_list_new(i64, i64, i64)
+declare ptr @nl_elem(ptr, i64)
+declare i64 @nl_list_len(ptr)
+declare ptr @nl_list_push(ptr)
+declare ptr @nl_list_pop(ptr)
+declare ptr @nl_list_to_str(ptr)
+declare i8 @nl_str_at(ptr, i64)
 
 )";
 
@@ -60,6 +67,36 @@ std::string floatConst(double value)
     char buffer[24];
     std::snprintf(buffer, sizeof buffer, "0x%016llX", static_cast<unsigned long long>(bits));
     return buffer;
+}
+
+bool isAggregate(const Type &type)
+{
+    return type.kind == TypeKind::Array || type.kind == TypeKind::List;
+}
+
+// Tag the runtime uses to print list elements; aggregates carry their own header.
+int elemKind(const Type &type)
+{
+    switch (type.kind)
+    {
+    case TypeKind::Int:
+        return 0;
+    case TypeKind::Float:
+        return 1;
+    case TypeKind::Bool:
+        return 2;
+    case TypeKind::Char:
+        return 3;
+    case TypeKind::String:
+        return 4;
+    default:
+        return 5;
+    }
+}
+
+int elemSize(const Type &type)
+{
+    return type.kind == TypeKind::Bool || type.kind == TypeKind::Char ? 1 : 8;
 }
 
 std::string zeroValue(Type type, const std::string &emptyString)
@@ -210,7 +247,7 @@ class Generator
 
         std::ostringstream out;
         out << header << strings_ << "\n" << globals_ << "\n" << functions_;
-        out << "define i32 @main() {\nentry:\n" << mainFn.allocas << mainFn.body << "}\n";
+        out << "define i32 @main() {\nentry:\n" << mainFn.allocas << globalInit_ << mainFn.body << "}\n";
         return out.str();
     }
 
@@ -222,7 +259,10 @@ class Generator
     std::unordered_map<std::string, std::string> stringIds_;
     std::string strings_;
     std::string globals_;
+    std::string globalInit_; // allocates global arrays and lists before the first top-level statement runs
     std::string functions_;
+    std::unordered_map<std::string, int> zeroConstructors_;
+    int globalInits_ = 0;
 
     std::string temp() { return "%t" + std::to_string(fn_->temps++); }
     std::string label(const std::string &base) { return base + "." + std::to_string(fn_->labels++); }
@@ -278,7 +318,48 @@ class Generator
         return id;
     }
 
-    std::string zero(Type type) { return zeroValue(type, type == Type::String ? stringConstant("") : ""); }
+    // Initializer text of a global: aggregates start as null and are allocated by globalInit_.
+    std::string staticZero(Type type)
+    {
+        if (isAggregate(type))
+            return "null";
+        return zeroValue(type, type == Type::String ? stringConstant("") : "");
+    }
+
+    std::string zero(Type type) { return isAggregate(type) ? emit(zeroConstructor(type)) : staticZero(type); }
+
+    // The call that builds a fresh zero value of an array or list type. Arrays of strings or of
+    // other aggregates need every slot filled, which a generated helper function does in a loop.
+    std::string zeroConstructor(const Type &type)
+    {
+        const Type &elem = *type.elem;
+        long long length = type.kind == TypeKind::Array ? type.length : 0;
+        std::string shape = std::to_string(length) + ", i64 " + std::to_string(elemSize(elem)) + ", i64 " +
+                            std::to_string(elemKind(elem));
+        bool needsFill = type.kind == TypeKind::Array && (elem.kind == TypeKind::String || isAggregate(elem));
+        if (!needsFill)
+            return "call ptr @nl_list_new(i64 " + shape + ")";
+
+        std::string name = typeName(type);
+        auto known = zeroConstructors_.find(name);
+        if (known == zeroConstructors_.end())
+        {
+            int id = static_cast<int>(zeroConstructors_.size());
+            known = zeroConstructors_.emplace(name, id).first;
+            bool isString = elem.kind == TypeKind::String;
+            std::string fill = isString ? "" : "  %z = " + zeroConstructor(elem) + "\n";
+            std::string zeroPtr = isString ? stringConstant("") : "%z";
+            std::string fn = "define ptr @nl.zero." + std::to_string(id) +
+                             "() {\nentry:\n  %l = call ptr @nl_list_new(i64 " + shape +
+                             ")\n  br label %loop\nloop:\n  %i = phi i64 [ 0, %entry ], [ %next, %body ]\n" +
+                             "  %c = icmp slt i64 %i, " + std::to_string(length) +
+                             "\n  br i1 %c, label %body, label %done\nbody:\n" + fill +
+                             "  %p = call ptr @nl_elem(ptr %l, i64 %i)\n  store ptr " + zeroPtr + ", ptr %p\n" +
+                             "  %next = add i64 %i, 1\n  br label %loop\ndone:\n  ret ptr %l\n}\n\n";
+            functions_ += fn;
+        }
+        return "call ptr @nl.zero." + std::to_string(known->second) + "()";
+    }
 
     const Var &lookup(const std::string &name) const
     {
@@ -307,7 +388,13 @@ class Generator
         if (scopes_.size() == 1)
         {
             ptr = "@nl." + name;
-            globals_ += ptr + " = global " + llvmType(type) + " " + zero(type) + "\n";
+            globals_ += ptr + " = global " + llvmType(type) + " " + staticZero(type) + "\n";
+            if (isAggregate(type))
+            {
+                std::string made = "%gi." + std::to_string(globalInits_++);
+                globalInit_ +=
+                    "  " + made + " = " + zeroConstructor(type) + "\n  store ptr " + made + ", ptr " + ptr + "\n";
+            }
         }
         else
         {
@@ -539,29 +626,84 @@ class Generator
                     rhsBlock + " ]");
     }
 
+    // An assignment target in two steps: operands first, address last, because evaluating the
+    // right-hand side may push onto the list and move its storage.
+    struct Place
+    {
+        Type type;
+        std::string ptr;  // set for variables
+        std::string list; // set for elements
+        std::string index;
+    };
+
+    Place prepare(const Expr &target)
+    {
+        if (auto *id = std::get_if<Ident>(&target.node))
+        {
+            const Var &var = lookup(id->name);
+            return {var.type, var.ptr, "", ""};
+        }
+        const Index &element = std::get<Index>(target.node);
+        std::string list = genExpr(*element.base);
+        return {target.type, "", list, genExpr(*element.index)};
+    }
+
+    std::string address(const Place &place)
+    {
+        if (!place.ptr.empty())
+            return place.ptr;
+        return emit("call ptr @nl_elem(ptr " + place.list + ", i64 " + place.index + ")");
+    }
+
     std::string val(const Assign &n, const Expr &)
     {
-        const Var &var = lookup(n.target);
-        std::string value = convert(genExpr(*n.value), n.value->type, var.type);
+        Place place = prepare(*n.target);
+        std::string value = convert(genExpr(*n.value), n.value->type, place.type);
+        std::string ptr = address(place);
         if (n.op != TokenKind::Assign)
         {
-            std::string old = emit(std::string("load ") + llvmType(var.type) + ", ptr " + var.ptr);
-            value = var.type == Type::String ? emit("call ptr @nl_str_concat(ptr " + old + ", ptr " + value + ")")
-                                             : emit(arith(baseOp(n.op), var.type, old, value));
+            std::string old = emit(std::string("load ") + llvmType(place.type) + ", ptr " + ptr);
+            value = place.type == Type::String ? emit("call ptr @nl_str_concat(ptr " + old + ", ptr " + value + ")")
+                                               : emit(arith(baseOp(n.op), place.type, old, value));
         }
-        line(std::string("store ") + llvmType(var.type) + " " + value + ", ptr " + var.ptr);
+        line(std::string("store ") + llvmType(place.type) + " " + value + ", ptr " + ptr);
         return value;
     }
 
     std::string val(const IncDec &n, const Expr &)
     {
-        const Var &var = lookup(n.target);
-        std::string old = emit(std::string("load ") + llvmType(var.type) + ", ptr " + var.ptr);
-        std::string one = var.type == Type::Float ? "1.0" : "1";
+        Place place = prepare(*n.target);
+        std::string ptr = address(place);
+        std::string old = emit(std::string("load ") + llvmType(place.type) + ", ptr " + ptr);
+        std::string one = place.type == Type::Float ? "1.0" : "1";
         TokenKind op = n.op == TokenKind::PlusPlus ? TokenKind::Plus : TokenKind::Minus;
-        std::string updated = emit(arith(op, var.type, old, one));
-        line(std::string("store ") + llvmType(var.type) + " " + updated + ", ptr " + var.ptr);
+        std::string updated = emit(arith(op, place.type, old, one));
+        line(std::string("store ") + llvmType(place.type) + " " + updated + ", ptr " + ptr);
         return old;
+    }
+
+    std::string val(const Index &n, const Expr &e)
+    {
+        std::string base = genExpr(*n.base);
+        std::string index = genExpr(*n.index);
+        if (n.base->type == Type::String)
+            return emit("call i8 @nl_str_at(ptr " + base + ", i64 " + index + ")");
+        std::string ptr = emit("call ptr @nl_elem(ptr " + base + ", i64 " + index + ")");
+        return emit(std::string("load ") + llvmType(e.type) + ", ptr " + ptr);
+    }
+
+    std::string val(const ArrayLit &n, const Expr &e)
+    {
+        const Type &elem = *e.type.elem;
+        std::string list = emit("call ptr @nl_list_new(i64 " + std::to_string(n.elems.size()) + ", i64 " +
+                                std::to_string(elemSize(elem)) + ", i64 " + std::to_string(elemKind(elem)) + ")");
+        for (size_t i = 0; i < n.elems.size(); ++i)
+        {
+            std::string value = convert(genExpr(*n.elems[i]), n.elems[i]->type, elem);
+            std::string ptr = emit("call ptr @nl_elem(ptr " + list + ", i64 " + std::to_string(i) + ")");
+            line(std::string("store ") + llvmType(elem) + " " + value + ", ptr " + ptr);
+        }
+        return list;
     }
 
     std::string val(const Call &n, const Expr &e)
@@ -575,7 +717,20 @@ class Generator
         if (n.callee == "toInt")
             return emit("call i64 @nl_to_int(ptr " + genExpr(*n.args[0]) + ")");
         if (n.callee == "len")
-            return emit("call i64 @nl_str_len(ptr " + genExpr(*n.args[0]) + ")");
+            return emit(std::string("call i64 ") + (n.args[0]->type == Type::String ? "@nl_str_len" : "@nl_list_len") +
+                        "(ptr " + genExpr(*n.args[0]) + ")");
+        if (n.callee == "push")
+        {
+            const Type &elem = *n.args[0]->type.elem;
+            std::string list = genExpr(*n.args[0]);
+            std::string value = convert(genExpr(*n.args[1]), n.args[1]->type, elem);
+            std::string slot = emit("call ptr @nl_list_push(ptr " + list + ")");
+            line(std::string("store ") + llvmType(elem) + " " + value + ", ptr " + slot);
+            return "";
+        }
+        if (n.callee == "pop")
+            return emit(std::string("load ") + llvmType(e.type) + ", ptr " +
+                        emit("call ptr @nl_list_pop(ptr " + genExpr(*n.args[0]) + ")"));
         if (n.callee == "substring")
         {
             std::string s = genExpr(*n.args[0]);
@@ -640,7 +795,7 @@ class Generator
                 line("call void @nl_print_char(i32 " + emit("zext i8 " + v + " to i32") + ")");
                 break;
             default:
-                line("call void @nl_print_str(ptr " + v + ")");
+                line("call void @nl_print_str(ptr " + toStr(v, arg->type) + ")");
             }
         }
         line("call void @nl_print_newline()");
@@ -661,6 +816,9 @@ class Generator
             return emit("call ptr @nl_bool_to_str(i32 " + emit("zext i1 " + v + " to i32") + ")");
         case TypeKind::Char:
             return emit("call ptr @nl_char_to_str(i32 " + emit("zext i8 " + v + " to i32") + ")");
+        case TypeKind::Array:
+        case TypeKind::List:
+            return emit("call ptr @nl_list_to_str(ptr " + v + ")");
         default:
             return v;
         }
