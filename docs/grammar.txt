@@ -50,7 +50,7 @@ factor        : unary { ( "*" | "/" | "%" ) unary }
 unary         : ( "-" | "!" ) unary | postfix
 postfix       : primary { "(" [ arguments ] ")" | "[" expression "]" | "." IDENT [ "(" [ arguments ] ")" ] | "++" | "--" }
 arguments     : expression { "," expression }
-primary       : IDENT "{" [ IDENT ":" expression { "," IDENT ":" expression } ] "}" | "this" | INT | FLOAT | STRING | CHAR | template | array_literal | "true" | "false" | IDENT | "(" expression ")"
+primary       : "null" | IDENT "{" [ IDENT ":" expression { "," IDENT ":" expression } ] "}" | "this" | INT | FLOAT | STRING | CHAR | template | array_literal | "true" | "false" | IDENT | "(" expression ")"
 array_literal : "[" [ expression { "," expression } ] "]"
 template      : "`" { TEMPLATE_TEXT | "${" expression "}" } "`"
 
@@ -82,7 +82,7 @@ Errors
 Constants, classes and modules
   - const needs a type and a value and cannot be assigned again. It is shallow: const int[] xs still lets xs.push(1).
   - A class holds fields and methods; this is explicit. Point { x: 1 } builds an object, omitted fields are zero values.
-    Classes are references, like arrays. extends, override, super, interface, private, public, new and constructor are
+    Classes are references, like arrays; class variables and fields start as null. extends, override, super, interface, private, public, new and constructor are
     reserved for later.
   - import and export, file paths and libraries: see docs/ROADMAP.md. Statements may appear at the top level only in the
     main file; other files hold imports, declarations and variable or constant declarations. Only func, class and const

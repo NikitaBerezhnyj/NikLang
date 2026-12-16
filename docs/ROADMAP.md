@@ -26,7 +26,8 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, and v0.2.0 (strin
 - [ ] Type inference for locals (`let x = 5;`)
 - [x] Errors: `throw` a string, `try` / `catch (string e)` / `finally`; runtime errors are catchable
 - [ ] Error values richer than a string (a type with fields, once structs exist); several `catch` clauses by type
-- [ ] Classes with fields and methods, then enums, `match`
+- [x] Classes with fields, methods and `null`
+- [ ] Enums, `match`
 - [ ] Object-oriented programming: `extends`, `override`, `super`, `interface`, `private` / `public`, constructors
 - [ ] Modules: `import` / `export`, several files per build
 - [ ] `extern func` declarations of C functions
@@ -75,7 +76,10 @@ Point p = Point { x: 1, y: 2 };   // fields left out get their zero value
 ```
 
 - Fields first or mixed with methods inside one block. Methods are called as `p.length()`; `this` is explicit.
-- A class is a reference, like an array: `Point q = p;` shares the object.
+- A class is a reference, like an array: `Point q = p;` shares the object. `==` compares references.
+- Class variables and fields start as `null`; `null` is a literal comparable with `==` and `!=`. Reading a field or calling a
+  method on `null` throws the catchable error `null reference`.
+- Objects and `null` cannot be printed or put in a template yet (no text form).
 - Reserved now for v0.4.0: `extends`, `override`, `super`, `interface`, `private`, `public`, `new`, `constructor`.
 - Every object starts with a hidden type-tag slot and `this` is the first hidden parameter of a method, so virtual calls
   can be added later without changing the layout.

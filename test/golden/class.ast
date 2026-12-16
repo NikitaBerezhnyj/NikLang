@@ -1,0 +1,15 @@
+class Point
+  field float x
+  field Point[] others
+  func scale(float k) -> Point
+    return (new Point x: (* (. this x) k))
+var Point p = (new Point x: 1 others: (list))
+var Point e = (new Point)
+var Point[] ps = (list p null)
+var Point[2][] grid
+expr (= (. p x) (. (method scale p 2) x))
+expr ((. (index (. (index ps 0) others) 1) x)++)
+expr (= (index xs 0) 1)
+if (== p null)
+  expr (call print 1)
+for init=[var Point q = p] cond=[(!= q null)] step=[(= q null)]

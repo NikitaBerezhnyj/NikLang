@@ -1,0 +1,24 @@
+test/sema/errors_class.nl:2:1: error: 'A' is already declared
+test/sema/errors_class.nl:3:1: error: unknown type 'Missing'
+test/sema/errors_class.nl:3:1: error: unknown type 'Nope'
+test/sema/errors_class.nl:4:1: error: unknown type 'Zed'
+test/sema/errors_class.nl:1:64: error: cannot assign to the constant 'this'
+test/sema/errors_class.nl:6:14: error: cannot assign 'string' to the field 'x' of type 'int'
+test/sema/errors_class.nl:7:17: error: field 'x' is given twice
+test/sema/errors_class.nl:8:1: error: unknown type 'Missing'
+test/sema/errors_class.nl:8:13: error: unknown type 'Missing'
+test/sema/errors_class.nl:9:7: error: class 'A' has no field 'zzz'
+test/sema/errors_class.nl:10:7: error: 'f' is a method, call it as f(...)
+test/sema/errors_class.nl:11:1: error: class 'A' has no method 'nothing'
+test/sema/errors_class.nl:12:1: error: method 'f' expects 0 argument(s) but got 1
+test/sema/errors_class.nl:14:7: error: cannot read the field 'x' of a value of type 'int'
+test/sema/errors_class.nl:15:7: error: cannot print a value of type 'A'
+test/sema/errors_class.nl:16:7: error: cannot print a value of type 'A[]'
+test/sema/errors_class.nl:17:10: error: cannot turn a value of type 'A' into text
+test/sema/errors_class.nl:19:7: error: cannot print a value of type 'A[2]'
+test/sema/errors_class.nl:20:7: error: cannot print a value of type 'null'
+test/sema/errors_class.nl:21:12: error: cannot assign 'null' to 'bad2' of type 'int'
+test/sema/errors_class.nl:22:9: error: operator '==' cannot be applied to 'A' and 'int'
+test/sema/errors_class.nl:23:7: error: undeclared variable 'this'
+test/sema/errors_class.nl:24:1: error: 'this' is reserved
+test/sema/errors_class.nl:25:15: error: element must be 'int' but is 'null'
