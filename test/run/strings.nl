@@ -27,3 +27,5 @@ print(shout("hey"));
 string acc = "";
 for (int i = 0; i < 3; i++) { acc += `${i},`; }
 print(acc);
+print("apple" < "banana", " ", "b" > "apple", " ", "a" <= "a", " ", "abc" >= "abd", " ", "" < "a", " ", "ab" < "a");
+print("x" == "x", " ", "x" != "x");

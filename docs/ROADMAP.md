@@ -19,7 +19,8 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done. Order below is a 
 
 - [x] Strings: `+`, `+=`, template literals, `len`, `substring`, `indexOf`, `repeat`
 - [x] Strings: read-only indexing `s[i]` (a byte)
-- [ ] Strings: ordering comparison `<` `>`; Unicode-aware length and indexing (`len` and `s[i]` work on bytes today)
+- [x] Strings: ordering comparison `<` `>` (byte order)
+- [ ] Strings: Unicode-aware length and indexing (`len` and `s[i]` work on bytes today)
 - [x] Arrays and lists: `int[3]`, `int[]`, nested, `len`, `push`, `pop`, bounds-checked indexing
 - [ ] Maps (need types with parameters first); memory is never freed yet (reference counting later)
 - [ ] Type inference for locals (`let x = 5;`)

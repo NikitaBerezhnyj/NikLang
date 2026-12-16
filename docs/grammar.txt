@@ -48,7 +48,7 @@ Notes
   - Strings are UTF-8 byte sequences. + joins two strings, += appends. A template literal is always a string:
     each ${expression} is converted to text, so `n = ${n}` works for any type. Escapes in templates: \` and \$.
   - Built-in string functions: substring(s, start, count), indexOf(s, needle) (-1 if absent), repeat(s, times);
-    s.len() is the length in bytes.
+    s.len() is the length in bytes. Strings compare with == != < > <= >= by bytes.
   - print, input are ordinary functions provided by the runtime, not keywords.
   - int[3] is a fixed-length array, int[] a list that grows with push and shrinks with pop. The leftmost bracket is the
     outermost: int[2][] is an array of two lists. Arrays and lists are references: int[] b = a; and passing one to a

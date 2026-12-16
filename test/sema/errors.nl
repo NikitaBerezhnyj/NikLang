@@ -41,3 +41,4 @@ print(substring("abc", 1));
 string t1 = `${print(1)}`;
 string t2 = `a ${undefinedName}`;
 int bad = `x`;
+print("a" < 1);

@@ -37,3 +37,4 @@ test/sema/errors.nl:40:7: error: function 'substring' expects 3 argument(s) but 
 test/sema/errors.nl:41:16: error: expression has no value
 test/sema/errors.nl:42:18: error: undeclared variable 'undefinedName'
 test/sema/errors.nl:43:11: error: cannot assign 'string' to 'bad' of type 'int'
+test/sema/errors.nl:44:11: error: operator '<' cannot be applied to 'string' and 'int'
