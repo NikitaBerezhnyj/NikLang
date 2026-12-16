@@ -4,7 +4,7 @@ program       : { item } EOF
 
 item          : function_decl | statement
 
-function_decl : "func" IDENT "(" [ params ] ")" [ "->" type ] block
+function_decl : "func" IDENT "(" [ params ] ")" [ "->" ( type | "void" ) ] block
 params        : param { "," param }
 param         : type IDENT
 
@@ -46,10 +46,11 @@ Notes
 
 Program structure
   - Statements outside functions run top to bottom when the program starts.
-  - Functions may be called before they are declared; globals may be used only after their declaration.
+  - Functions may be called before they are declared; variables may be used only after their declaration.
 
 Scopes
   - File: names declared outside functions are visible in the whole file (exports come with modules).
   - Function and block: a name is visible from its declaration to the end of the enclosing { }.
   - A for-loop variable lives only inside the loop.
-  - An inner scope may shadow an outer name; redeclaring a name in the same scope is an error.
+  - A name may not be declared again while an outer declaration of it is visible (no shadowing),
+    including function parameters versus file-level variables.
