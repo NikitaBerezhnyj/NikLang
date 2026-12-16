@@ -3,6 +3,7 @@ test/sema/errors_class.nl:3:1: error: unknown type 'Missing'
 test/sema/errors_class.nl:3:1: error: unknown type 'Nope'
 test/sema/errors_class.nl:4:1: error: unknown type 'Zed'
 test/sema/errors_class.nl:1:64: error: cannot assign to the constant 'this'
+test/sema/errors_class.nl:5:11: error: class 'A' has no field 'y'
 test/sema/errors_class.nl:6:14: error: cannot assign 'string' to the field 'x' of type 'int'
 test/sema/errors_class.nl:7:17: error: field 'x' is given twice
 test/sema/errors_class.nl:8:1: error: unknown type 'Missing'

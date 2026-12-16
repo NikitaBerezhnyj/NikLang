@@ -1,6 +1,6 @@
 # NikLang: what a 1.0 needs
 
-Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, and v0.2.0 (strings, arrays, lists) is ready. Order below is a suggestion.
+Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, v0.2.0 (strings, arrays, lists) is released and v0.3.0 (errors, const, classes, modules) is in progress. Order below is a suggestion.
 
 ## Core, already planned
 
@@ -29,9 +29,10 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, and v0.2.0 (strin
 - [x] Classes with fields, methods and `null`
 - [ ] Enums, `match`
 - [ ] Object-oriented programming: `extends`, `override`, `super`, `interface`, `private` / `public`, constructors
-- [ ] Modules: `import` / `export`, several files per build
-- [ ] `extern func` declarations of C functions
-- [ ] Standard library: `std/math`, then file I/O, command-line arguments
+- [x] Modules: `import` / `export`, several files per build
+- [x] `extern func` declarations of C functions
+- [x] Standard library: `std/math`
+- [ ] Standard library: file I/O, command-line arguments
 - [ ] Function values / lambdas
 
 ## Decide before strings and arrays

@@ -1,0 +1,4 @@
+test/modules/errors/lib.nl:6:1: error: statements are only allowed in the main file, move this into a function
+test/modules/errors/lib.nl:7:1: error: statements are only allowed in the main file, move this into a function
+test/modules/errors/main.nl:3:1: error: cannot open './nothing.nl'
+test/modules/errors/main.nl:4:1: error: there is no library 'nolib/anything'

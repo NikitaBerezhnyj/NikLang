@@ -1,0 +1,1 @@
+test/modules/cycle/b.nl:1:1: error: import cycle: test/modules/cycle/a.nl -> test/modules/cycle/b.nl -> test/modules/cycle/a.nl
