@@ -20,6 +20,7 @@ const char *runtimeSource =
 #ifdef _WIN32
 const char *cCompiler = "gcc";
 // The IR carries no target triple. Windows needs the MinGW one so the object links with MinGW's gcc.
+// -Wno-override-module: clang gives triple-less IR the host triple first, then warns when --target replaces it.
 const char *irFlags = " -Wno-override-module --target=x86_64-w64-windows-gnu";
 
 // cmd.exe drops the outer quotes of a command that starts with a quote unless the whole line is wrapped again.
@@ -29,7 +30,7 @@ int shell(const std::string &command)
 }
 #else
 const char *cCompiler = "cc";
-const char *irFlags = " -fPIC";
+const char *irFlags = " -Wno-override-module -fPIC";
 
 int shell(const std::string &command)
 {
