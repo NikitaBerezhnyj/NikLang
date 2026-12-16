@@ -346,13 +346,21 @@ class Parser
         expect(TokenKind::LBrace, "'{'");
         while (!check(TokenKind::RBrace) && !check(TokenKind::Eof))
         {
+            Access access = Access::Private;
+            if (match(TokenKind::KwPublic))
+                access = Access::Public;
+            else if (match(TokenKind::KwProtected))
+                access = Access::Protected;
+            else
+                match(TokenKind::KwPrivate);
             if (match(TokenKind::KwFunc))
             {
                 node.methods.push_back(parseFuncRest());
+                node.methods.back().access = access;
                 continue;
             }
             Type type = parseType();
-            node.fields.push_back({type, expect(TokenKind::Identifier, "a field name").text});
+            node.fields.push_back({type, expect(TokenKind::Identifier, "a field name").text, access});
             expect(TokenKind::Semicolon, "';'");
         }
         expect(TokenKind::RBrace, "'}'");

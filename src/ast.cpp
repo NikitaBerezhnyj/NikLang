@@ -3,6 +3,11 @@
 #include <ostream>
 #include <sstream>
 
+const char *accessName(Access access)
+{
+    return access == Access::Public ? "public" : access == Access::Protected ? "protected" : "private";
+}
+
 const Type Type::Int{TypeKind::Int, nullptr, 0, ""};
 const Type Type::Float{TypeKind::Float, nullptr, 0, ""};
 const Type Type::Bool{TypeKind::Bool, nullptr, 0, ""};
@@ -271,7 +276,8 @@ class Printer
     {
         line(d) << (n.exported ? "export " : "") << "class " << n.name << '\n';
         for (const Param &field : n.fields)
-            line(d + 1) << "field " << typeName(field.type) << ' ' << field.name << '\n';
+            line(d + 1) << "field " << accessName(field.access) << ' ' << typeName(field.type) << ' ' << field.name
+                        << '\n';
         for (const FuncDecl &method : n.methods)
             print(method, d + 1);
     }

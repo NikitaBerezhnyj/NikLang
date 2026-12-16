@@ -38,7 +38,16 @@ struct Type
     bool operator==(const Type &other) const;
 };
 
+// Who may use a class member: Private is the class itself, Protected adds its subclasses.
+enum class Access
+{
+    Private,
+    Protected,
+    Public
+};
+
 std::string typeName(const Type &type);
+const char *accessName(Access access);
 
 struct Expr;
 using ExprPtr = std::unique_ptr<Expr>;
@@ -215,6 +224,7 @@ struct Param
 {
     Type type;
     std::string name;
+    Access access = Access::Private; // fields only
 };
 struct FuncDecl
 {
@@ -223,7 +233,8 @@ struct FuncDecl
     Type ret;
     Block body;
     bool exported = false;
-    bool isExtern = false; // a C function declared without a body
+    bool isExtern = false;           // a C function declared without a body
+    Access access = Access::Private; // methods only
 };
 
 struct ClassDecl

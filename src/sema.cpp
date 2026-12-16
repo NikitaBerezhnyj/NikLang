@@ -39,6 +39,7 @@ struct ClassInfo
     std::vector<Param> fields;
     std::unordered_map<std::string, std::vector<Type>> methodParams;
     std::unordered_map<std::string, Type> methodReturns;
+    std::unordered_map<std::string, Access> methodAccess;
 };
 
 struct FuncSig
@@ -172,6 +173,7 @@ class Analyzer
     int loopDepth_ = 0;
     int finallyDepth_ = 0;
     std::optional<Type> currentRet_; // set while checking a function body
+    std::string currentClass_;       // program-wide name of the class whose method is being checked, or empty
 
     template <class Node> void error(const Node &at, std::string message)
     {
@@ -364,6 +366,7 @@ class Analyzer
                 params.push_back(p.type);
             }
             info.methodParams[method.name] = std::move(params);
+            info.methodAccess[method.name] = method.access;
             info.methodReturns.insert({method.name, ok ? method.ret : Type::Error});
         }
     }
@@ -551,8 +554,10 @@ class Analyzer
         if (!accepted_.count(&n))
             return;
         Type self = Type::classType(prefix_ + n.name);
+        currentClass_ = self.name;
         for (FuncDecl &method : n.methods)
             checkFunction(method, s, &self);
+        currentClass_.clear();
     }
 
     void check(FuncDecl &n, const Stmt &s) { checkFunction(n, s, nullptr); }
@@ -614,6 +619,12 @@ class Analyzer
 
     Type infer(NullLit &, const Expr &) { return Type::Null; }
 
+    // Inheritance does not exist yet, so Protected means the same as Private.
+    bool allowed(Access access, const std::string &owner) const
+    {
+        return access == Access::Public || currentClass_ == owner;
+    }
+
     Type infer(Member &n, const Expr &e)
     {
         Type base = valueOf(*n.base);
@@ -627,7 +638,12 @@ class Analyzer
         const ClassInfo &info = classes_.at(base.name);
         for (const Param &field : info.fields)
             if (field.name == n.name)
+            {
+                if (!allowed(field.access, base.name))
+                    error(e, "the field '" + n.name + "' of '" + shortName(base.name) + "' is " +
+                                 accessName(field.access));
                 return field.type;
+            }
         error(e, info.methodReturns.count(n.name)
                      ? "'" + n.name + "' is a method, call it as " + n.name + "(...)"
                      : "class '" + shortName(base.name) + "' has no field '" + n.name + "'");
@@ -656,6 +672,9 @@ class Analyzer
             Type value = valueOf(*init.value, field ? &field->type : nullptr);
             if (!field)
                 error(init, "class '" + shortName(n.name) + "' has no field '" + init.name + "'");
+            else if (!allowed(field->access, n.name))
+                error(init,
+                      "the field '" + init.name + "' of '" + shortName(n.name) + "' is " + accessName(field->access));
             else if (!seen.insert(init.name).second)
                 error(init, "field '" + init.name + "' is given twice");
             else if (value != Type::Error && !assignable(field->type, value))
@@ -897,6 +916,9 @@ class Analyzer
             error(e, "class '" + shortName(receiver.name) + "' has no method '" + n.callee + "'");
             return Type::Error;
         }
+        if (!allowed(info.methodAccess.at(n.callee), receiver.name))
+            error(e, "the method '" + n.callee + "' of '" + shortName(receiver.name) + "' is " +
+                         accessName(info.methodAccess.at(n.callee)));
         if (argTypes.size() != params->second.size())
         {
             error(e, "method '" + n.callee + "' expects " + std::to_string(params->second.size()) +

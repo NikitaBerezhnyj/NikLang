@@ -106,3 +106,5 @@ add_golden_test(check_modules_access test/modules/access/main.nl -c test/golden/
 add_golden_test(ast_var_errors test/parser/var_errors.nl -p test/golden/var_errors.ast)
 add_golden_test(check_var test/sema/errors_var.nl -c test/golden/sema_var.check)
 add_golden_test(run_var test/run/var.nl -r test/run/var.expected)
+add_golden_test(run_access test/run/access.nl -r test/run/access.expected)
+add_golden_test(check_access test/sema/errors_access.nl -c test/golden/sema_access.check)
