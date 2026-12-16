@@ -1,0 +1,13 @@
+try
+  throw (+ "a" "b")
+catch string e
+  expr (call print e)
+finally
+  expr (call print "done")
+try
+  expr (= x 1)
+finally
+  expr (= x 2)
+try
+  expr (= x 1)
+catch string e

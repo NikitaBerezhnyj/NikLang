@@ -1,0 +1,7 @@
+test/sema/errors_try.nl:2:7: error: 'throw' needs a 'string' but got 'int'
+test/sema/errors_try.nl:3:1: error: 'catch' can only receive a 'string' but declares 'int'
+test/sema/errors_try.nl:4:1: error: 'x' is already declared
+test/sema/errors_try.nl:5:35: error: 'x' is already declared
+test/sema/errors_try.nl:6:47: error: cannot return from a 'finally' block
+test/sema/errors_try.nl:7:67: error: cannot leave a 'finally' block with 'break'
+test/sema/errors_try.nl:10:1: error: function 'partial' might not return a value

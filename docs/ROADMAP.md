@@ -13,7 +13,7 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, and v0.2.0 (strin
 
 - `print(a, b, ...)`: any number of arguments of any built-in type, compiler intrinsic
 - `input() -> string`, `toInt(string)`, `toFloat(string)`, `toString(any)`
-- A failed conversion is a fatal runtime error until try/catch exists
+- A failed conversion throws a catchable error
 
 ## Needed to write real programs
 
@@ -24,8 +24,8 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, and v0.2.0 (strin
 - [x] Arrays and lists: `int[3]`, `int[]`, nested, `len`, `push`, `pop`, bounds-checked indexing
 - [ ] Maps (need types with parameters first); memory is never freed yet (reference counting later)
 - [ ] Type inference for locals (`let x = 5;`)
-- [ ] Errors: try / catch / finally via a runtime error flag checked after calls; runtime errors
-      (division by zero, bad conversion, index out of range) become catchable
+- [x] Errors: `throw` a string, `try` / `catch (string e)` / `finally`; runtime errors are catchable
+- [ ] Error values richer than a string (a type with fields, once structs exist); several `catch` clauses by type
 - [ ] structs, then `impl` methods, enums, `match`
 - [ ] Modules: `import` / `export`, several files per build
 - [ ] Standard library: math, file I/O, command-line arguments

@@ -20,6 +20,8 @@ statement     : var_decl ";"
               | return_stmt
               | "break" ";"
               | "continue" ";"
+              | "throw" expression ";"
+              | try_stmt
               | block
               | expression ";"
 
@@ -28,6 +30,7 @@ if_stmt       : "if" "(" expression ")" block { "elif" "(" expression ")" block 
 while_stmt    : "while" "(" expression ")" block
 for_stmt      : "for" "(" [ var_decl | expression ] ";" [ expression ] ";" [ expression ] ")" block
 return_stmt   : "return" [ expression ] ";"
+try_stmt      : "try" block [ "catch" "(" "string" IDENT ")" block ] [ "finally" block ]
 
 expression    : assignment
 assignment    : logic_or [ ( "=" | "+=" | "-=" | "*=" | "/=" ) assignment ]
@@ -60,6 +63,14 @@ Notes
     on an empty list stop the program with a runtime error. s[i] reads one byte of a string as a char and is read-only.
   - The left side of an assignment, ++ and -- must be an identifier or an element a[i] (checked after parsing).
   - A call target must be an identifier (checked after parsing).
+
+Errors
+  - throw takes a string. try needs a catch, a finally or both; catch receives the message as a string.
+  - Runtime errors (index out of range, division by zero, toInt("abc"), substring out of range, pop from an empty
+    list, ...) are thrown the same way and can be caught. An error nobody catches ends the program with
+    "runtime error: message" and exit code 1.
+  - A finally block runs on every way out of its try: normal end, catch, return, break, continue and errors. It cannot
+    itself return, break or continue out of the block.
 
 Defaults
   - A variable declared without a value holds the zero value of its type: 0, 0.0, false, "", '\0'.

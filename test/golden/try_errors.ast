@@ -1,0 +1,4 @@
+test/parser/try_errors.nl:2:1: error: 'try' needs a 'catch' or a 'finally' block
+test/parser/try_errors.nl:3:32: error: expected a variable name but found ')'
+test/parser/try_errors.nl:3:36: error: expected an expression but found '}'
+test/parser/try_errors.nl:4:6: error: expected an expression but found ';'

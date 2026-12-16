@@ -1,0 +1,30 @@
+body
+caught deep
+invalid integer 'abc'
+division by zero
+division by zero
+index 3 out of range for length 1
+substring out of range: start 2, count 5, length 3
+no store 0
+outer got inner!
+first a
+after
+cleanup
+then x
+fin
+1
+loop 0
+fin 0
+fin 1
+fin 2
+c in catch
+f
+inner finally
+outer again
+a
+b
+5
+3 3 3.5
+invalid integer 'x'
+done
+runtime error: fatal
