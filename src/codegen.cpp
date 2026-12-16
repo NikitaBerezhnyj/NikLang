@@ -298,7 +298,7 @@ class Generator
         }
         else
         {
-            ptr = "%" + name + "." + std::to_string(fn_->vars++);
+            ptr = "%v." + name + "." + std::to_string(fn_->vars++);
             fn_->allocas += "  " + ptr + " = alloca " + llvmType(type) + "\n";
             if (store.empty())
                 store = zero(type);

@@ -30,6 +30,7 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done. Order below is a 
 
 - Memory management for heap values: start with never freeing, then reference counting or ownership
 - Integer overflow and division by zero behaviour
+- A function called before a global's declaration line runs sees its zero value; keep that, or add a definite-assignment check
 
 ## Later
 
