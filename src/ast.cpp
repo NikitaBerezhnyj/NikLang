@@ -208,6 +208,22 @@ class Printer
         block(n.body, d + 1);
     }
     void print(const Return &n, int d) { line(d) << "return" << (n.value ? " " + str(*n.value) : "") << '\n'; }
+    void print(const Throw &n, int d) { line(d) << "throw " << str(*n.value) << '\n'; }
+    void print(const Try &n, int d)
+    {
+        line(d) << "try\n";
+        block(n.body, d + 1);
+        if (n.handler)
+        {
+            line(d) << "catch " << typeName(n.handler->type) << ' ' << n.handler->name << '\n';
+            block(n.handler->body, d + 1);
+        }
+        if (n.finallyBody)
+        {
+            line(d) << "finally\n";
+            block(*n.finallyBody, d + 1);
+        }
+    }
     void print(const Break &, int d) { line(d) << "break\n"; }
     void print(const Continue &, int d) { line(d) << "continue\n"; }
     void print(const Block &n, int d)

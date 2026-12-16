@@ -218,6 +218,14 @@ struct Loop
 {
     std::string breakTo;
     std::string continueTo;
+    size_t finallyDepth; // finally blocks entered since this loop began run before a jump out of it
+};
+
+// A `finally` body that must run on every way out of its try statement.
+struct FinallyFrame
+{
+    const Block *body = nullptr;
+    size_t handlerDepth = 0; // handlers_ size outside the try, where the finally body itself runs
 };
 
 // The function being written: its own temporaries, labels and the entry block's allocas.
@@ -261,6 +269,8 @@ class Generator
     Fn *fn_ = nullptr;
     std::vector<std::unordered_map<std::string, Var>> scopes_;
     std::vector<Loop> loops_;
+    std::vector<std::string> handlers_; // labels of the active catch / finally-unwind blocks, innermost last
+    std::vector<FinallyFrame> finallies_;
     std::unordered_map<std::string, std::string> stringIds_;
     std::string strings_;
     std::string globals_;
@@ -314,8 +324,46 @@ class Generator
     // Where a failing call jumps: the function-level block that returns to the caller with the error still set.
     std::string handler()
     {
+        if (!handlers_.empty())
+            return handlers_.back();
         fn_->propagates = true;
         return "propagate";
+    }
+
+    // Emits the finally bodies from the innermost down to index `downTo`, each as if outside its own try.
+    void runFinallies(size_t downTo)
+    {
+        std::vector<std::string> savedHandlers = handlers_;
+        std::vector<FinallyFrame> savedFinallies = finallies_;
+        for (size_t i = savedFinallies.size(); i-- > downTo;)
+        {
+            handlers_.resize(savedFinallies[i].handlerDepth);
+            finallies_.resize(i);
+            genBlock(*savedFinallies[i].body);
+        }
+        handlers_ = savedHandlers;
+        finallies_ = savedFinallies;
+    }
+
+    void raiseConstant(const std::string &message)
+    {
+        line("store ptr " + stringConstant(message) + ", ptr @nl_error");
+        terminate("br label %" + handler());
+    }
+
+    std::string genArith(TokenKind op, Type type, const std::string &a, const std::string &b)
+    {
+        if (type == Type::Int && (op == TokenKind::Slash || op == TokenKind::Percent))
+        {
+            std::string isZero = emit("icmp eq i64 " + b + ", 0");
+            std::string fail = label("div.zero");
+            std::string ok = label("div.ok");
+            terminate("br i1 " + isZero + ", label %" + fail + ", label %" + ok);
+            startBlock(fail);
+            raiseConstant("division by zero");
+            startBlock(ok);
+        }
+        return emit(arith(op, type, a, b));
     }
 
     void checkError()
@@ -491,7 +539,7 @@ class Generator
         startBlock(condLabel);
         terminate("br i1 " + genExpr(*n.cond) + ", label %" + bodyLabel + ", label %" + endLabel);
         startBlock(bodyLabel);
-        loops_.push_back({endLabel, condLabel});
+        loops_.push_back({endLabel, condLabel, finallies_.size()});
         genBlock(n.body);
         loops_.pop_back();
         branchTo(condLabel);
@@ -514,7 +562,7 @@ class Generator
         else
             terminate("br label %" + bodyLabel);
         startBlock(bodyLabel);
-        loops_.push_back({endLabel, stepLabel});
+        loops_.push_back({endLabel, stepLabel, finallies_.size()});
         genBlock(n.body);
         loops_.pop_back();
         branchTo(stepLabel);
@@ -526,21 +574,86 @@ class Generator
         scopes_.pop_back();
     }
 
-    void stmt(const Break &) { terminate("br label %" + loops_.back().breakTo); }
+    void stmt(const Break &)
+    {
+        runFinallies(loops_.back().finallyDepth);
+        terminate("br label %" + loops_.back().breakTo);
+    }
 
-    void stmt(const Continue &) { terminate("br label %" + loops_.back().continueTo); }
+    void stmt(const Continue &)
+    {
+        runFinallies(loops_.back().finallyDepth);
+        terminate("br label %" + loops_.back().continueTo);
+    }
+
+    void stmt(const Throw &n)
+    {
+        line("store ptr " + genExpr(*n.value) + ", ptr @nl_error");
+        terminate("br label %" + handler());
+    }
+
+    void stmt(const Try &n)
+    {
+        std::string end = label("try.end");
+        std::string catchLabel = n.handler ? label("catch") : "";
+        std::string unwindLabel = n.finallyBody ? label("finally.unwind") : "";
+        if (n.finallyBody)
+            finallies_.push_back({&*n.finallyBody, handlers_.size()});
+
+        handlers_.push_back(n.handler ? catchLabel : unwindLabel);
+        genBlock(n.body);
+        handlers_.pop_back();
+        leaveTry(n, end);
+
+        if (n.handler)
+        {
+            startBlock(catchLabel);
+            std::string message = emit("load ptr, ptr @nl_error");
+            line("store ptr null, ptr @nl_error");
+            scopes_.emplace_back();
+            declare(n.handler->name, n.handler->type, message);
+            if (n.finallyBody)
+                handlers_.push_back(unwindLabel);
+            genBlock(n.handler->body);
+            if (n.finallyBody)
+                handlers_.pop_back();
+            scopes_.pop_back();
+            leaveTry(n, end);
+        }
+
+        if (n.finallyBody)
+        {
+            // An error is on its way out: park it so the finally body runs with a clean flag, then put it back
+            // unless the finally body raised a new one.
+            startBlock(unwindLabel);
+            std::string pending = emit("load ptr, ptr @nl_error");
+            line("store ptr null, ptr @nl_error");
+            runFinallies(finallies_.size() - 1);
+            std::string current = emit("load ptr, ptr @nl_error");
+            std::string clean = emit("icmp eq ptr " + current + ", null");
+            line("store ptr " + emit("select i1 " + clean + ", ptr " + pending + ", ptr " + current) +
+                 ", ptr @nl_error");
+            finallies_.pop_back();
+            terminate("br label %" + handler());
+        }
+        startBlock(end);
+    }
+
+    // The normal way out of the try body or the catch body: run the finally body, then continue after the statement.
+    void leaveTry(const Try &n, const std::string &end)
+    {
+        if (fn_->terminated)
+            return;
+        if (n.finallyBody)
+            runFinallies(finallies_.size() - 1);
+        branchTo(end);
+    }
 
     void stmt(const Return &n)
     {
-        if (n.value)
-        {
-            std::string value = convert(genExpr(*n.value), n.value->type, fn_->ret);
-            terminate(std::string("ret ") + llvmType(fn_->ret) + " " + value);
-        }
-        else
-        {
-            terminate("ret void");
-        }
+        std::string value = n.value ? convert(genExpr(*n.value), n.value->type, fn_->ret) : "";
+        runFinallies(0);
+        terminate(n.value ? std::string("ret ") + llvmType(fn_->ret) + " " + value : "ret void");
     }
 
     void stmt(const Block &n) { genBlock(n); }
@@ -631,7 +744,7 @@ class Generator
         r = convert(r, rt, opType);
 
         if (!isCompare)
-            return emit(arith(n.op, opType, l, r));
+            return genArith(n.op, opType, l, r);
         if (opType == Type::String)
         {
             return emit(compare(n.op, Type::Int, emit("call i64 @nl_str_cmp(ptr " + l + ", ptr " + r + ")"), "0"));
@@ -696,7 +809,7 @@ class Generator
         {
             std::string old = emit(std::string("load ") + llvmType(place.type) + ", ptr " + ptr);
             value = place.type == Type::String ? emit("call ptr @nl_str_concat(ptr " + old + ", ptr " + value + ")")
-                                               : emit(arith(baseOp(n.op), place.type, old, value));
+                                               : genArith(baseOp(n.op), place.type, old, value);
         }
         line(std::string("store ") + llvmType(place.type) + " " + value + ", ptr " + ptr);
         return value;
@@ -709,7 +822,7 @@ class Generator
         std::string old = emit(std::string("load ") + llvmType(place.type) + ", ptr " + ptr);
         std::string one = place.type == Type::Float ? "1.0" : "1";
         TokenKind op = n.op == TokenKind::PlusPlus ? TokenKind::Plus : TokenKind::Minus;
-        std::string updated = emit(arith(op, place.type, old, one));
+        std::string updated = genArith(op, place.type, old, one);
         line(std::string("store ") + llvmType(place.type) + " " + updated + ", ptr " + ptr);
         return old;
     }

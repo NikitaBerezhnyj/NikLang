@@ -166,6 +166,22 @@ struct Break
 struct Continue
 {
 };
+struct Throw
+{
+    ExprPtr value; // a string
+};
+struct CatchClause
+{
+    Type type;
+    std::string name;
+    Block body;
+};
+struct Try
+{
+    Block body;
+    std::optional<CatchClause> handler;
+    std::optional<Block> finallyBody;
+};
 struct Param
 {
     Type type;
@@ -181,7 +197,7 @@ struct FuncDecl
 
 struct Stmt
 {
-    std::variant<VarDecl, ExprStmt, If, While, For, Return, Break, Continue, Block, FuncDecl> node;
+    std::variant<VarDecl, ExprStmt, If, While, For, Return, Break, Continue, Throw, Try, Block, FuncDecl> node;
     int line;
     int col;
 };

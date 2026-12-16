@@ -49,8 +49,14 @@ bool returns(const Block &block);
 
 bool returns(const Stmt &s)
 {
-    if (std::holds_alternative<Return>(s.node))
+    if (std::holds_alternative<Return>(s.node) || std::holds_alternative<Throw>(s.node))
         return true;
+    if (auto *attempt = std::get_if<Try>(&s.node))
+    {
+        if (attempt->finallyBody && returns(*attempt->finallyBody))
+            return true;
+        return returns(attempt->body) && (!attempt->handler || returns(attempt->handler->body));
+    }
     if (auto *block = std::get_if<Block>(&s.node))
         return returns(*block);
     if (auto *branch = std::get_if<If>(&s.node))
@@ -109,6 +115,7 @@ class Analyzer
         {"repeat", {{Type::String, Type::Int}, Type::String}},
     };
     int loopDepth_ = 0;
+    int finallyDepth_ = 0;
     std::optional<Type> currentRet_; // set while checking a function body
 
     template <class Node> void error(const Node &at, std::string message)
@@ -229,13 +236,43 @@ class Analyzer
     void check(Break &, const Stmt &s)
     {
         if (!loopDepth_)
-            error(s, "'break' outside of a loop");
+            error(s, finallyDepth_ ? "cannot leave a 'finally' block with 'break'" : "'break' outside of a loop");
     }
 
     void check(Continue &, const Stmt &s)
     {
         if (!loopDepth_)
-            error(s, "'continue' outside of a loop");
+            error(s, finallyDepth_ ? "cannot leave a 'finally' block with 'continue'" : "'continue' outside of a loop");
+    }
+
+    void check(Throw &n, const Stmt &)
+    {
+        Type value = valueOf(*n.value, &Type::String);
+        if (value != Type::Error && value != Type::String)
+            error(*n.value, "'throw' needs a 'string' but got " + quote(value));
+    }
+
+    void check(Try &n, const Stmt &s)
+    {
+        checkBlock(n.body);
+        if (n.handler)
+        {
+            if (n.handler->type != Type::String)
+                error(s, "'catch' can only receive a 'string' but declares " + quote(n.handler->type));
+            scopes_.emplace_back();
+            declareVar(n.handler->name, n.handler->type, s);
+            checkBlock(n.handler->body);
+            scopes_.pop_back();
+        }
+        if (n.finallyBody)
+        {
+            int savedLoops = loopDepth_;
+            loopDepth_ = 0;
+            ++finallyDepth_;
+            checkBlock(*n.finallyBody);
+            --finallyDepth_;
+            loopDepth_ = savedLoops;
+        }
     }
 
     void check(Return &n, const Stmt &s)
@@ -243,7 +280,9 @@ class Analyzer
         std::optional<Type> value;
         if (n.value)
             value = valueOf(*n.value, currentRet_ ? &*currentRet_ : nullptr);
-        if (!currentRet_)
+        if (finallyDepth_)
+            error(s, "cannot return from a 'finally' block");
+        else if (!currentRet_)
         {
             error(s, "'return' outside of a function");
         }

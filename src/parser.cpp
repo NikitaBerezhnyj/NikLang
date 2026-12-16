@@ -165,6 +165,8 @@ class Parser
             case TokenKind::KwReturn:
             case TokenKind::KwBreak:
             case TokenKind::KwContinue:
+            case TokenKind::KwTry:
+            case TokenKind::KwThrow:
             case TokenKind::RBrace:
                 return;
             default:
@@ -295,6 +297,15 @@ class Parser
             return parseFor();
         case TokenKind::KwReturn:
             return parseReturn();
+        case TokenKind::KwThrow:
+        {
+            advance();
+            Throw node{parseExpression()};
+            expect(TokenKind::Semicolon, "';'");
+            return makeStmt(token, std::move(node));
+        }
+        case TokenKind::KwTry:
+            return parseTry();
         case TokenKind::KwBreak:
         case TokenKind::KwContinue:
         {
@@ -378,6 +389,25 @@ class Parser
             node.step = parseExpression();
         expect(TokenKind::RParen, "')'");
         node.body = parseBlock();
+        return makeStmt(keyword, std::move(node));
+    }
+
+    StmtPtr parseTry()
+    {
+        const Token &keyword = advance();
+        Try node{parseBlock(), {}, {}};
+        if (match(TokenKind::KwCatch))
+        {
+            expect(TokenKind::LParen, "'('");
+            Type type = parseType();
+            std::string name = expect(TokenKind::Identifier, "a variable name").text;
+            expect(TokenKind::RParen, "')'");
+            node.handler = CatchClause{type, name, parseBlock()};
+        }
+        if (match(TokenKind::KwFinally))
+            node.finallyBody = parseBlock();
+        if (!node.handler && !node.finallyBody)
+            fail(peek(), "'try' needs a 'catch' or a 'finally' block");
         return makeStmt(keyword, std::move(node));
     }
 
