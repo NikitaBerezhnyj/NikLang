@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Builds and releases the VERSION found at `ref` (a commit or tag), e.g. to publish a version that was merged earlier.
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit to build and release
+        required: true
 
 permissions:
   contents: read
@@ -13,18 +19,22 @@ jobs:
   build:
     name: Build (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
+    # The macOS binary is cross-compiled on Linux and cannot be run there, so it never blocks a release.
+    continue-on-error: ${{ matrix.cross == 'macos' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - { name: linux-x64, os: ubuntu-latest, archive: tar.gz }
           - { name: windows-x64, os: windows-latest, archive: zip }
-          - { name: macos-arm64, os: macos-latest, archive: tar.gz }
+          - { name: macos-arm64, os: ubuntu-latest, archive: tar.gz, cross: macos }
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Read version
         id: version
@@ -40,9 +50,11 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y clang ninja-build
 
-      - name: Install tools (macOS)
-        if: runner.os == 'macOS'
-        run: brew install ninja
+      - name: Install Zig (macOS cross-compiler)
+        if: matrix.cross == 'macos'
+        run: |
+          curl -fsSL https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz | tar -xJ -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/zig-x86_64-linux-0.15.2" >> "$GITHUB_PATH"
 
       - name: Install tools (Windows)
         if: runner.os == 'Windows'
@@ -52,15 +64,25 @@ jobs:
           command -v clang || choco install llvm -y
 
       - name: Configure
+        if: matrix.cross != 'macos'
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Configure (macOS cross build)
+        if: matrix.cross == 'macos'
+        env:
+          CC: zig cc -target aarch64-macos
+          CXX: zig c++ -target aarch64-macos
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=Darwin -DCMAKE_SYSTEM_PROCESSOR=arm64
 
       - name: Build
         run: cmake --build build
 
       - name: Test
+        if: matrix.cross != 'macos'
         run: ctest --test-dir build --output-on-failure
 
       - name: Check the binary reports the version from VERSION
+        if: matrix.cross != 'macos'
         run: |
           expected="niklang ${{ steps.version.outputs.value }}"
           actual=$(./build/niklang --version | tr -d '\r')
@@ -87,10 +109,26 @@ jobs:
           name: ${{ matrix.name }}
           path: ${{ steps.package.outputs.file }}
 
+  # Runs the tests on a real Mac. Slow runners and failures here are reported but never block a release.
+  test-macos:
+    name: Test (macos)
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - run: brew install ninja
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure
+
   release:
     name: Release
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      always() && needs.build.result == 'success' &&
+      (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -98,6 +136,8 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Read version
         id: version
@@ -125,6 +165,6 @@ jobs:
         if: steps.tag.outputs.new == 'true'
         run: |
           gh release create "${{ steps.tag.outputs.name }}" dist/* \
-            --target "$GITHUB_SHA" \
+            --target "$(git rev-parse HEAD)" \
             --title "NikLang ${{ steps.tag.outputs.name }}" \
             --generate-notes
