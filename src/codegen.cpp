@@ -1051,9 +1051,14 @@ class Generator
 
     std::string genPrint(const Call &n)
     {
+        // Evaluate everything first: an argument that throws must not leave half a line printed.
+        std::vector<std::string> values;
         for (const ExprPtr &arg : n.args)
+            values.push_back(genExpr(*arg));
+        for (size_t i = 0; i < n.args.size(); ++i)
         {
-            std::string v = genExpr(*arg);
+            const ExprPtr &arg = n.args[i];
+            const std::string &v = values[i];
             switch (arg->type.kind)
             {
             case TypeKind::Int:
