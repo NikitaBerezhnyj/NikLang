@@ -1,8 +1,8 @@
 func Start() {
 
-    int a = input();
+    int a = toInt(input());
 
-    int b = input();
+    int b = toInt(input());
 
     int sum = a + b;
 

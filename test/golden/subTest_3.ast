@@ -5,7 +5,7 @@ func DATA_TYPES() -> void
   expr (call print f)
   var string s = "str"
   expr (call print s)
-  var char c = "c"
+  var char c = 'c'
   expr (call print c)
   var bool b = true
   expr (call print b)

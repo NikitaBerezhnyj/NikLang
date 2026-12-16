@@ -6,7 +6,7 @@ func DATA_TYPES()
     print(f);
     string s = "str";
     print(s);
-    char c = "c";
+    char c = 'c';
     print(c);
     bool b = true;
     print(b);

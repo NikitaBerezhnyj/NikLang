@@ -36,7 +36,7 @@
 9:5 TypeChar char
 9:10 Identifier c
 9:12 Assign =
-9:14 StringLiteral c
+9:14 CharLiteral c
 9:17 Semicolon ;
 10:5 Identifier print
 10:10 LParen (

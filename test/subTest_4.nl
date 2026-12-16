@@ -1,6 +1,6 @@
 int a = 10;
 int b = 5;
-int c = input();
+int c = toInt(input());
 int res = (a + b) * c;
 print(res);
 

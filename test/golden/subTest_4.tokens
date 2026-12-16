@@ -11,10 +11,13 @@
 3:1 TypeInt int
 3:5 Identifier c
 3:7 Assign =
-3:9 Identifier input
+3:9 Identifier toInt
 3:14 LParen (
-3:15 RParen )
-3:16 Semicolon ;
+3:15 Identifier input
+3:20 LParen (
+3:21 RParen )
+3:22 RParen )
+3:23 Semicolon ;
 4:1 TypeInt int
 4:5 Identifier res
 4:9 Assign =
