@@ -25,7 +25,6 @@ jobs:
         include:
           - { name: linux-x64, os: ubuntu-latest, archive: tar.gz }
           - { name: windows-x64, os: windows-latest, archive: zip }
-
     defaults:
       run:
         shell: bash

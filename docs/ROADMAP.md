@@ -1,6 +1,6 @@
 # NikLang: what a 1.0 needs
 
-Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, v0.2.0 (strings, arrays, lists) is released and v0.3.0 (errors, const, classes, modules) is ready. Order below is a suggestion.
+Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, v0.2.0 (strings, arrays, lists) and v0.3.0 (errors, const, classes, modules) are released and v0.4.0 (object-oriented programming) is ready. Order below is a suggestion.
 
 ## Core, already planned
 
