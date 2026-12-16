@@ -1,0 +1,6 @@
+test/sema/errors_const.nl:2:1: error: cannot assign to the constant 'A'
+test/sema/errors_const.nl:3:1: error: cannot assign to the constant 'A'
+test/sema/errors_const.nl:4:1: error: cannot assign to the constant 'A'
+test/sema/errors_const.nl:8:15: error: cannot assign 'string' to 'C' of type 'int'
+test/sema/errors_const.nl:9:33: error: cannot assign to the constant 'local'
+test/sema/errors_const.nl:10:1: error: 'A' is already declared

@@ -76,3 +76,6 @@ add_golden_test(ast_try_errors test/parser/try_errors.nl -p test/golden/try_erro
 add_golden_test(check_try test/sema/errors_try.nl -c test/golden/sema_try.check)
 add_golden_test(run_try_catch test/run/try_catch.nl -r test/run/try_catch.expected)
 add_golden_test(run_try_uncaught test/run/try_uncaught.nl -r test/run/try_uncaught.expected)
+add_golden_test(ast_const_errors test/parser/const_errors.nl -p test/golden/const_errors.ast)
+add_golden_test(check_const test/sema/errors_const.nl -c test/golden/sema_const.check)
+add_golden_test(run_const test/run/const.nl -r test/run/const.expected)

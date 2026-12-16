@@ -7,7 +7,7 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, and v0.2.0 (strin
 - [x] Semantic analysis: scopes, types, int -> float widening, builtins (stage 3)
 - [x] LLVM IR codegen and runtime (stage 4)
 - [x] break / continue
-- [ ] `const`: a variable that cannot be assigned again (shallow: the contents of a const list can still change)
+- [x] `const`: a variable that cannot be assigned again (shallow: the contents of a const list can still change)
 
 ## Builtins
 

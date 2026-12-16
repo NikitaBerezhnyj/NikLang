@@ -1,0 +1,2 @@
+test/parser/const_errors.nl:1:12: error: a constant needs a value
+test/parser/const_errors.nl:2:7: error: expected a type but found 'X'
