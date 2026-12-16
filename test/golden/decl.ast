@@ -1,0 +1,5 @@
+var int x
+var float f
+var string s
+for init=[var int i] cond=[(< i 3)] step=[(i++)]
+  expr (+= x 1)

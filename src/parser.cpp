@@ -274,8 +274,8 @@ class Parser
         const Token &start = peek();
         Type type = parseType();
         std::string name = expect(TokenKind::Identifier, "a variable name").text;
-        expect(TokenKind::Assign, "'='");
-        return makeStmt(start, VarDecl{type, std::move(name), parseExpression()});
+        ExprPtr init = match(TokenKind::Assign) ? parseExpression() : nullptr;
+        return makeStmt(start, VarDecl{type, std::move(name), std::move(init)});
     }
 
     IfBranch parseBranch()
