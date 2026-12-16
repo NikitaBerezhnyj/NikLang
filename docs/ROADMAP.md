@@ -17,7 +17,8 @@ Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done. Order below is a 
 
 ## Needed to write real programs
 
-- [ ] Strings: concatenation, length, indexing, substring, comparison
+- [x] Strings: `+`, `+=`, template literals, `len`, `substring`, `indexOf`, `repeat`
+- [ ] Strings: indexing `s[i]`, ordering comparison `<` `>`; Unicode-aware length and indexing (`len` counts bytes today)
 - [ ] Arrays / lists, then maps
 - [ ] Type inference for locals (`let x = 5;`)
 - [ ] Errors: try / catch / finally via a runtime error flag checked after calls; runtime errors

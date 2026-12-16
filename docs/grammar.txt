@@ -39,9 +39,14 @@ factor        : unary { ( "*" | "/" | "%" ) unary }
 unary         : ( "-" | "!" ) unary | postfix
 postfix       : primary { "(" [ arguments ] ")" | "++" | "--" }
 arguments     : expression { "," expression }
-primary       : INT | FLOAT | STRING | CHAR | "true" | "false" | IDENT | "(" expression ")"
+primary       : INT | FLOAT | STRING | CHAR | template | "true" | "false" | IDENT | "(" expression ")"
+template      : "`" { TEMPLATE_TEXT | "${" expression "}" } "`"
 
 Notes
+  - Strings are UTF-8 byte sequences. + joins two strings, += appends. A template literal is always a string:
+    each ${expression} is converted to text, so `n = ${n}` works for any type. Escapes in templates: \` and \$.
+  - Built-in string functions: len(s) (length in bytes), substring(s, start, count), indexOf(s, needle) (-1 if absent),
+    repeat(s, times).
   - print, input are ordinary functions provided by the runtime, not keywords.
   - The left side of an assignment, ++ and -- must be an identifier (checked after parsing).
   - A call target must be an identifier (checked after parsing).

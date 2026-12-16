@@ -1,0 +1,40 @@
+1:1 TypeString string
+1:8 Identifier s
+1:10 Assign =
+1:12 TemplateStart `
+1:13 TemplateText Hi 
+1:16 TemplateExprStart ${
+1:18 Identifier name
+1:22 TemplateExprEnd }
+1:23 TemplateText , you are 
+1:33 TemplateExprStart ${
+1:35 Identifier age
+1:39 Plus +
+1:41 IntLiteral 1
+1:42 TemplateExprEnd }
+1:43 TemplateText !
+1:44 TemplateEnd `
+1:45 Semicolon ;
+2:1 TemplateStart `
+2:2 TemplateText nested 
+2:9 TemplateExprStart ${
+2:11 TemplateStart `
+2:12 TemplateText in 
+2:15 TemplateExprStart ${
+2:17 Identifier x
+2:18 TemplateExprEnd }
+2:19 TemplateEnd `
+2:20 TemplateExprEnd }
+2:21 TemplateText  done
+2:26 TemplateEnd `
+2:27 Semicolon ;
+3:1 TemplateStart `
+3:2 TemplateText { plain braces } and 
+3:23 TemplateExprStart ${
+3:26 LBrace {
+3:27 IntLiteral 1
+3:28 RBrace }
+3:30 TemplateExprEnd }
+3:31 TemplateEnd `
+3:32 Semicolon ;
+4:1 Eof 

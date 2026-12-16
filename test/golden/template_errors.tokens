@@ -1,0 +1,21 @@
+1:1 TypeString string
+1:8 Identifier a
+1:10 Assign =
+1:12 TemplateStart `
+1:13 Error unknown escape '\q'
+1:19 TemplateEnd `
+1:20 Semicolon ;
+2:1 TypeString string
+2:8 Identifier b
+2:10 Assign =
+2:12 TemplateStart `
+2:13 TemplateText open 
+2:18 TemplateExprStart ${
+2:20 IntLiteral 1
+2:22 Plus +
+2:24 IntLiteral 2
+2:25 TemplateStart `
+2:26 Error unterminated template literal
+3:1 Eof 
+test/lexer/template_errors.nl:1:13: error: unknown escape '\q'
+test/lexer/template_errors.nl:2:26: error: unterminated template literal

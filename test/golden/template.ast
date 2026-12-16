@@ -1,0 +1,5 @@
+var string s = (template "Hi " name ", " (+ 1 (* 2 3)) "!")
+expr (call print (template "a" (template "b" c)))
+var string e = (template)
+var string joined = (+ (+ "x" s) "y")
+expr (+= joined (template (call len joined)))
