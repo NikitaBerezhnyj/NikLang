@@ -1,6 +1,6 @@
-class A { int x; func f() -> int { return this.x; } func g() { this = this; } }
-class A { int y; }
-class B { Missing m; func h(Nope n) { } }
+class A { public int x; public func f() -> int { return this.x; } public func g() { this = this; } }
+class A { public int y; }
+class B { public Missing m; public func h(Nope n) { } }
 func bad(Zed z) { }
 A a = A { y: 1 };
 A b = A { x: "s" };

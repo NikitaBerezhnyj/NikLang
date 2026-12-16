@@ -51,10 +51,10 @@ Classes, errors and the standard library:
 import { sqrt } from "std/math";
 
 class Point {
-    float x;
-    float y;
+    public float x;
+    public float y;
 
-    func length() -> float { return sqrt(this.x * this.x + this.y * this.y); }
+    public func length() -> float { return sqrt(this.x * this.x + this.y * this.y); }
 }
 
 const int LIMIT = 3;

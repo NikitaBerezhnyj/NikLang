@@ -1,4 +1,4 @@
-class Box { int w; }
+class Box { public int w; }
 var n = 5;
 var ratio = n * 1.5;
 var name = "var";

@@ -1,6 +1,6 @@
 class Point
-  field float x
-  field Point[] others
+  field public float x
+  field public Point[] others
   func scale(float k) -> Point
     return (new Point x: (* (. this x) k))
 var Point p = (new Point x: 1 others: (list))

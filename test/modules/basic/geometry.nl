@@ -4,9 +4,9 @@ export const float SCALE = 2.5;
 export const int[] LIMITS = [1, 2, 3];
 
 export class Point {
-    float x;
-    float y;
-    func scaled() -> float { return helper(this.x) * SCALE + this.y; }
+    public float x;
+    public float y;
+    public func scaled() -> float { return helper(this.x) * SCALE + this.y; }
 }
 
 export func distance(Point a, Point b) -> float {

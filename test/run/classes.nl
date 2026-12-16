@@ -1,22 +1,22 @@
 class Point {
-    float x;
-    float y;
+    public float x;
+    public float y;
 
-    func length() -> float { return this.x * this.x + this.y * this.y; }
-    func moveBy(float dx) { this.x += dx; }
-    func withX(float nx) -> Point { return Point { x: nx, y: this.y }; }
+    public func length() -> float { return this.x * this.x + this.y * this.y; }
+    public func moveBy(float dx) { this.x += dx; }
+    public func withX(float nx) -> Point { return Point { x: nx, y: this.y }; }
 }
 
 class Person {
-    string name;
-    int[] scores;
-    Point home;
-    func describe() -> string { return `${this.name} has ${this.scores.len()} scores`; }
+    public string name;
+    public int[] scores;
+    public Point home;
+    public func describe() -> string { return `${this.name} has ${this.scores.len()} scores`; }
 }
 
 class Node {
-    int value;
-    Node next;
+    public int value;
+    public Node next;
 }
 
 Point p = Point { x: 3, y: 4 };

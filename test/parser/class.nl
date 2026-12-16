@@ -1,7 +1,7 @@
 class Point {
-    float x;
-    Point[] others;
-    func scale(float k) -> Point { return Point { x: this.x * k }; }
+    public float x;
+    public Point[] others;
+    public func scale(float k) -> Point { return Point { x: this.x * k }; }
 }
 Point p = Point { x: 1, others: [] };
 Point e = Point {};

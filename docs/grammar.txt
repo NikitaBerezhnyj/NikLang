@@ -6,7 +6,8 @@ item          : import | export | function_decl | class_decl | extern_decl | sta
 import        : "import" "{" IDENT { "," IDENT } "}" "from" STRING ";"
 export        : "export" ( function_decl | class_decl | const_decl | extern_decl )
 extern_decl   : "extern" "func" IDENT "(" [ params ] ")" "->" ( type | "void" ) ";"
-class_decl    : "class" IDENT "{" { field | function_decl } "}"
+class_decl    : "class" IDENT "{" { [ access ] ( field | function_decl ) } "}"
+access        : "public" | "protected" | "private"
 field         : type IDENT ";"
 
 function_decl : "func" IDENT "(" [ params ] ")" [ "->" ( type | "void" ) ] block
@@ -82,8 +83,10 @@ Errors
 Constants, classes and modules
   - const needs a type and a value and cannot be assigned again. It is shallow: const int[] xs still lets xs.push(1).
   - A class holds fields and methods; this is explicit. Point { x: 1 } builds an object, omitted fields are zero values.
-    Classes are references, like arrays; class variables and fields start as null. extends, override, super, interface, private, public, new and constructor are
-    reserved for later.
+    Classes are references, like arrays; class variables and fields start as null.
+  - Members are private by default: only the class's own methods may use them, and that includes class literals.
+    public opens a member to everyone. protected is accepted already but equals private until extends exists.
+    extends, override, super, interface, new and constructor are reserved for later.
   - import and export, file paths and libraries: see docs/ROADMAP.md. Statements may appear at the top level only in the
     main file; other files hold imports, declarations and variable or constant declarations. Only func, class and const
     can be exported.

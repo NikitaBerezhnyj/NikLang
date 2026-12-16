@@ -1,0 +1,6 @@
+test/sema/errors_access.nl:9:7: error: the field 'balance' of 'Account' is private
+test/sema/errors_access.nl:10:1: error: the field 'balance' of 'Account' is private
+test/sema/errors_access.nl:11:7: error: the field 'limit' of 'Account' is protected
+test/sema/errors_access.nl:12:7: error: the method 'audit' of 'Account' is private
+test/sema/errors_access.nl:13:23: error: the field 'balance' of 'Account' is private
+test/sema/errors_access.nl:13:35: error: the field 'limit' of 'Account' is protected

@@ -2,7 +2,7 @@ import {Point, distance} from "./geometry.nl"
 import {sqrt} from "std/math"
 export const float PI = 3.14
 export class Box
-  field int w
+  field private int w
 export func area(Box b) -> int
   return (* (. b w) (. b w))
 extern func cos(float x) -> float
