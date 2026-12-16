@@ -8,7 +8,7 @@
 
 #include "lexer.hpp"
 
-enum class Type
+enum class TypeKind
 {
     Int,
     Float,
@@ -16,10 +16,25 @@ enum class Type
     String,
     Char,
     Void,
-    Error // result of an expression that already produced a diagnostic
+    Error, // result of an expression that already produced a diagnostic
+    Array, // fixed length, int[3]
+    List   // growable, int[]
 };
 
-const char *typeName(Type type);
+struct Type
+{
+    TypeKind kind = TypeKind::Error;
+    std::shared_ptr<const Type> elem; // element type of Array and List
+    long long length = 0;             // Array only
+
+    static const Type Int, Float, Bool, String, Char, Void, Error;
+    static Type array(Type elem, long long length);
+    static Type list(Type elem);
+
+    bool operator==(const Type &other) const;
+};
+
+std::string typeName(const Type &type);
 
 struct Expr;
 using ExprPtr = std::unique_ptr<Expr>;

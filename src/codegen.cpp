@@ -33,17 +33,19 @@ declare ptr @nl_repeat(ptr, i64)
 
 const char *llvmType(Type type)
 {
-    switch (type)
+    switch (type.kind)
     {
-    case Type::Int:
+    case TypeKind::Int:
         return "i64";
-    case Type::Float:
+    case TypeKind::Float:
         return "double";
-    case Type::Bool:
+    case TypeKind::Bool:
         return "i1";
-    case Type::Char:
+    case TypeKind::Char:
         return "i8";
-    case Type::String:
+    case TypeKind::String:
+    case TypeKind::Array:
+    case TypeKind::List:
         return "ptr";
     default:
         return "void";
@@ -62,13 +64,13 @@ std::string floatConst(double value)
 
 std::string zeroValue(Type type, const std::string &emptyString)
 {
-    switch (type)
+    switch (type.kind)
     {
-    case Type::Float:
+    case TypeKind::Float:
         return "0.0";
-    case Type::Bool:
+    case TypeKind::Bool:
         return "false";
-    case Type::String:
+    case TypeKind::String:
         return emptyString;
     default:
         return "0";
@@ -623,18 +625,18 @@ class Generator
         for (const ExprPtr &arg : n.args)
         {
             std::string v = genExpr(*arg);
-            switch (arg->type)
+            switch (arg->type.kind)
             {
-            case Type::Int:
+            case TypeKind::Int:
                 line("call void @nl_print_int(i64 " + v + ")");
                 break;
-            case Type::Float:
+            case TypeKind::Float:
                 line("call void @nl_print_float(double " + v + ")");
                 break;
-            case Type::Bool:
+            case TypeKind::Bool:
                 line("call void @nl_print_bool(i32 " + emit("zext i1 " + v + " to i32") + ")");
                 break;
-            case Type::Char:
+            case TypeKind::Char:
                 line("call void @nl_print_char(i32 " + emit("zext i8 " + v + " to i32") + ")");
                 break;
             default:
@@ -649,15 +651,15 @@ class Generator
 
     std::string toStr(const std::string &v, Type type)
     {
-        switch (type)
+        switch (type.kind)
         {
-        case Type::Int:
+        case TypeKind::Int:
             return emit("call ptr @nl_int_to_str(i64 " + v + ")");
-        case Type::Float:
+        case TypeKind::Float:
             return emit("call ptr @nl_float_to_str(double " + v + ")");
-        case Type::Bool:
+        case TypeKind::Bool:
             return emit("call ptr @nl_bool_to_str(i32 " + emit("zext i1 " + v + " to i32") + ")");
-        case Type::Char:
+        case TypeKind::Char:
             return emit("call ptr @nl_char_to_str(i32 " + emit("zext i8 " + v + " to i32") + ")");
         default:
             return v;

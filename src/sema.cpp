@@ -28,9 +28,9 @@ Type arithmetic(Type l, Type r)
     return l == Type::Float || r == Type::Float ? Type::Float : Type::Int;
 }
 
-std::string quote(Type t)
+std::string quote(const Type &t)
 {
-    return std::string("'") + typeName(t) + "'";
+    return "'" + typeName(t) + "'";
 }
 
 std::string quote(TokenKind op)

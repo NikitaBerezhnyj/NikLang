@@ -3,24 +3,57 @@
 #include <ostream>
 #include <sstream>
 
-const char *typeName(Type type)
+const Type Type::Int{TypeKind::Int, nullptr, 0};
+const Type Type::Float{TypeKind::Float, nullptr, 0};
+const Type Type::Bool{TypeKind::Bool, nullptr, 0};
+const Type Type::String{TypeKind::String, nullptr, 0};
+const Type Type::Char{TypeKind::Char, nullptr, 0};
+const Type Type::Void{TypeKind::Void, nullptr, 0};
+const Type Type::Error{TypeKind::Error, nullptr, 0};
+
+Type Type::array(Type elem, long long length)
 {
-    switch (type)
+    return {TypeKind::Array, std::make_shared<const Type>(std::move(elem)), length};
+}
+
+Type Type::list(Type elem)
+{
+    return {TypeKind::List, std::make_shared<const Type>(std::move(elem)), 0};
+}
+
+bool Type::operator==(const Type &other) const
+{
+    if (kind != other.kind)
+        return false;
+    if (kind == TypeKind::Array)
+        return length == other.length && *elem == *other.elem;
+    if (kind == TypeKind::List)
+        return *elem == *other.elem;
+    return true;
+}
+
+std::string typeName(const Type &type)
+{
+    switch (type.kind)
     {
-    case Type::Int:
+    case TypeKind::Int:
         return "int";
-    case Type::Float:
+    case TypeKind::Float:
         return "float";
-    case Type::Bool:
+    case TypeKind::Bool:
         return "bool";
-    case Type::String:
+    case TypeKind::String:
         return "string";
-    case Type::Char:
+    case TypeKind::Char:
         return "char";
-    case Type::Void:
+    case TypeKind::Void:
         return "void";
-    case Type::Error:
+    case TypeKind::Error:
         return "<error>";
+    case TypeKind::Array:
+        return typeName(*type.elem) + "[" + std::to_string(type.length) + "]";
+    case TypeKind::List:
+        return typeName(*type.elem) + "[]";
     }
     return "?";
 }
