@@ -526,6 +526,11 @@ char *nl_repeat(const char *text, int64_t times)
         return dummy_text;
     }
     size_t length = strlen(text);
+    if (length && (uint64_t)times > (SIZE_MAX / 4) / length)
+    {
+        raise("repeat result is too large: %lld times", (long long)times);
+        return dummy_text;
+    }
     char *result = nl_alloc(length * (size_t)times + 1);
     for (int64_t i = 0; i < times; ++i)
         memcpy(result + length * (size_t)i, text, length);
@@ -580,6 +585,11 @@ void *nl_list_push(NlList *list)
 {
     if (list->length == list->capacity)
     {
+        if (list->capacity > INT64_MAX / 2 / list->elem_size)
+        {
+            raise("list is too large: %lld elements", (long long)list->length);
+            return dummy_slot;
+        }
         int64_t capacity = list->capacity ? list->capacity * 2 : 4;
         char *data = list_data_alloc(list->kind, (size_t)(capacity * list->elem_size));
         memcpy(data, list->data, (size_t)(list->length * list->elem_size));

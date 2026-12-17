@@ -38,6 +38,9 @@ declare void @nl_gc_init(ptr, ptr, i64)
 declare void @nl_gc()
 declare i64 @nl_memory_used()
 declare ptr @llvm.frameaddress.p0(i32)
+declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)
+declare { i64, i1 } @llvm.ssub.with.overflow.i64(i64, i64)
+declare { i64, i1 } @llvm.smul.with.overflow.i64(i64, i64)
 declare ptr @nl_object_new(i64, i64)
 declare ptr @nl_list_new(i64, i64, i64)
 declare ptr @nl_elem(ptr, i64)
@@ -419,8 +422,29 @@ class Generator
         terminate("br label %" + handler());
     }
 
+    // a op b on i64 through LLVM's checked intrinsics; a result that does not fit raises "integer overflow"
+    std::string checkedArith(const char *intrinsic, const std::string &a, const std::string &b)
+    {
+        std::string pair = emit(std::string("call { i64, i1 } @llvm.") + intrinsic + ".with.overflow.i64(i64 " + a +
+                                ", i64 " + b + ")");
+        std::string overflowed = emit("extractvalue { i64, i1 } " + pair + ", 1");
+        std::string fail = label("overflow");
+        std::string ok = label("overflow.ok");
+        terminate("br i1 " + overflowed + ", label %" + fail + ", label %" + ok);
+        startBlock(fail);
+        raiseConstant("integer overflow");
+        startBlock(ok);
+        return emit("extractvalue { i64, i1 } " + pair + ", 0");
+    }
+
     std::string genArith(TokenKind op, Type type, const std::string &a, const std::string &b)
     {
+        if (type == Type::Int && op == TokenKind::Plus)
+            return checkedArith("sadd", a, b);
+        if (type == Type::Int && op == TokenKind::Minus)
+            return checkedArith("ssub", a, b);
+        if (type == Type::Int && op == TokenKind::Star)
+            return checkedArith("smul", a, b);
         if (type == Type::Int && (op == TokenKind::Slash || op == TokenKind::Percent))
         {
             std::string isZero = emit("icmp eq i64 " + b + ", 0");
@@ -430,6 +454,16 @@ class Generator
             startBlock(fail);
             raiseConstant("division by zero");
             startBlock(ok);
+            // INT_MIN / -1 does not fit and would trap the processor
+            std::string isMin = emit("icmp eq i64 " + a + ", -9223372036854775808");
+            std::string isMinusOne = emit("icmp eq i64 " + b + ", -1");
+            std::string both = emit("and i1 " + isMin + ", " + isMinusOne);
+            std::string overflow = label("div.overflow");
+            std::string fine = label("div.fine");
+            terminate("br i1 " + both + ", label %" + overflow + ", label %" + fine);
+            startBlock(overflow);
+            raiseConstant("integer overflow");
+            startBlock(fine);
         }
         return emit(arith(op, type, a, b));
     }
@@ -1098,7 +1132,7 @@ class Generator
             return emit("xor i1 " + operand + ", true");
         if (e.type == Type::Float)
             return emit("fneg double " + operand);
-        return emit("sub i64 0, " + operand);
+        return checkedArith("ssub", "0", operand);
     }
 
     std::string val(const Binary &n, const Expr &e)
@@ -1255,7 +1289,7 @@ class Generator
             const Type &elem = *n.args[0]->type.elem;
             std::string list = genExpr(*n.args[0]);
             std::string value = convert(genExpr(*n.args[1]), n.args[1]->type, elem);
-            std::string slot = emit("call ptr @nl_list_push(ptr " + list + ")");
+            std::string slot = emitChecked("call ptr @nl_list_push(ptr " + list + ")");
             line(std::string("store ") + llvmType(elem) + " " + value + ", ptr " + slot);
             return "";
         }

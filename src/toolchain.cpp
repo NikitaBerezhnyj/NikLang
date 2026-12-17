@@ -134,9 +134,10 @@ unsigned long processId()
 fs::path temporaryExecutable(const std::string &name)
 {
 #ifdef _WIN32
-    return fs::temp_directory_path() / pathFromUtf8("niklang_" + asciiOnly(name) + ".exe");
+    return fs::temp_directory_path() /
+           pathFromUtf8("niklang_" + asciiOnly(name) + "_" + std::to_string(processId()) + ".exe");
 #else
-    return fs::temp_directory_path() / pathFromUtf8("niklang_" + asciiOnly(name));
+    return fs::temp_directory_path() / pathFromUtf8("niklang_" + asciiOnly(name) + "_" + std::to_string(processId()));
 #endif
 }
 

@@ -118,7 +118,8 @@ packages, operator overloading, reflection, macros, user-visible `unsafe`.
 
 - A string is always valid UTF-8. Input that is not valid (console, files, arguments) is repaired with U+FFFD at the
   boundary, so no later operation has to cope with broken text.
-- `char` is a Unicode code point, not a byte: `'я'`, `'\u{044F}'`. Lists of `char` use four bytes per element.
+- `char` is a Unicode code point, not a byte: `'я'`. Lists of `char` use four bytes per element. (`\u{044F}` escapes and
+  `byteLen` are not done yet, see v0.11.0.)
 - `len(s)`, `s[i]`, `substring`, `indexOf` count characters (code points). `byteLen(s)` counts bytes. `<` and `>`
   compare by code point, which for UTF-8 is the same as comparing bytes.
 - A string is a plain zero-terminated UTF-8 array, so `len` and `s[i]` walk the text: O(n). A loop over `s[0]`, `s[1]`,
@@ -126,7 +127,7 @@ packages, operator overloading, reflection, macros, user-visible `unsafe`.
   it is worth adding when a program is slow because of it.
 - A character here is a code point. A letter written as two code points (`е` plus a combining accent) counts as two;
   this is documented, and grapheme-aware helpers are a library matter (v0.11.0), not a language one.
-- Source files are UTF-8 (a leading BOM is skipped). Identifiers may use any Unicode letter.
+- Source files are UTF-8 (a leading BOM is skipped). Identifiers may use any non-ASCII character (the lexer does not check that it is a letter).
 - On Windows the compiler reads its arguments and paths as UTF-16 and converts them to UTF-8 internally; the build
   runs in a temporary directory under ASCII file names (its short name when the user name is Cyrillic), and the runtime
   reads the console with `ReadConsoleW`. `input()` from a real console is the one path no automated test covers.

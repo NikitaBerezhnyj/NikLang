@@ -1,0 +1,11 @@
+add: integer overflow
+sub: integer overflow
+mul: integer overflow
+neg: integer overflow
+div: integer overflow
+rem: integer overflow
+inc: integer overflow
+addeq: integer overflow
+9223372036854775806 -9223372036854775807 -9223372036854775807 9223372030926249001
+-9223372036854775808 -9223372036854775807
+3 -3 -1 40
