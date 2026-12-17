@@ -84,7 +84,11 @@ const std::pair<std::string_view, TokenKind> operators[] = {
 class Lexer
 {
   public:
-    explicit Lexer(const std::string &source) : src_(source) {}
+    explicit Lexer(const std::string &source) : src_(source)
+    {
+        if (src_.compare(0, 3, "\xEF\xBB\xBF") == 0)
+            pos_ = 3;
+    }
 
     std::vector<Token> run()
     {
