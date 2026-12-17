@@ -1,4 +1,4 @@
-print(early());
+try { print(early()); } catch (string e) { print(e); }
 int[] g = [1];
 func early() -> int { return g.len(); }
 

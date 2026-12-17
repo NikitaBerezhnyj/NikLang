@@ -308,6 +308,7 @@ class Generator
     {
         Fn mainFn;
         fn_ = &mainFn;
+        mainFn_ = &mainFn;
         for (const Module &mod : project_.modules)
         {
             prefix_ = mod.prefix;
@@ -347,6 +348,7 @@ class Generator
     std::unordered_map<std::string, const FuncDecl *> functions_by_symbol_;
     std::unordered_set<std::string> externs_;
     Fn *fn_ = nullptr;
+    Fn *mainFn_ = nullptr; // the code of the top level, as opposed to the function being generated
     std::vector<std::unordered_map<std::string, Var>> scopes_;
     struct ClassInfo
     {
@@ -652,6 +654,7 @@ class Generator
         {
             ptr = "@nl." + prefix_ + name;
             globals_ += ptr + " = global " + llvmType(type) + " " + staticZero(type) + "\n";
+            globals_ += ptr + ".init = global i1 false\n";
             if (std::string(llvmType(type)) == "ptr")
                 pointerGlobals_.push_back(ptr);
             if (isAggregate(type))
@@ -669,6 +672,8 @@ class Generator
                 store = zero(type);
         }
         scopes_.back()[name] = {ptr, type};
+        if (scopes_.size() == 1 && fn_ == mainFn_)
+            line("store i1 true, ptr " + ptr + ".init");
         if (!store.empty())
             line(std::string("store ") + llvmType(type) + " " + store + ", ptr " + ptr);
     }
@@ -1226,11 +1231,30 @@ class Generator
         return emitChecked(call);
     }
 
+    // A function can run before the line that declares a global has: reading it then is an error, not a zero.
+    void checkGlobalReady(const std::string &ptr, const std::string &name)
+    {
+        if (fn_ == mainFn_)
+            return;
+        std::string ready = emit("load i1, ptr " + ptr + ".init");
+        std::string fail = label("global.early");
+        std::string ok = label("global.ready");
+        terminate("br i1 " + ready + ", label %" + ok + ", label %" + fail);
+        startBlock(fail);
+        raiseConstant("the global '" + name + "' is read before its declaration has run");
+        startBlock(ok);
+    }
+
     std::string val(const Ident &n, const Expr &e)
     {
         if (!n.symbol.empty())
+        {
+            checkGlobalReady("@nl." + n.symbol, n.name);
             return emit(std::string("load ") + llvmType(e.type) + ", ptr @nl." + n.symbol);
+        }
         const Var &var = lookup(n.name);
+        if (var.ptr.rfind("@nl.", 0) == 0)
+            checkGlobalReady(var.ptr, n.name);
         std::string value = emit(std::string("load ") + llvmType(var.type) + ", ptr " + var.ptr);
         return isBoxed(var.type) && !e.type.nullable ? unbox(value, e.type) : value; // narrowed by a null check
     }
