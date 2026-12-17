@@ -105,6 +105,21 @@ fs::path buildDirectory()
     return dir;
 }
 
+// clang from PATH, or on Windows the folder the LLVM installer uses when it was not added to PATH.
+Native clangCommand()
+{
+#ifdef _WIN32
+    wchar_t found[MAX_PATH];
+    if (!SearchPathW(nullptr, L"clang.exe", nullptr, MAX_PATH, found, nullptr))
+    {
+        fs::path installed = L"C:\\Program Files\\LLVM\\bin\\clang.exe";
+        if (fs::exists(installed))
+            return quoted(installed);
+    }
+#endif
+    return quoted(std::string("clang"));
+}
+
 unsigned long processId()
 {
 #ifdef _WIN32
@@ -148,8 +163,8 @@ bool buildExecutable(const std::string &ir, const fs::path &exe)
 #ifndef _WIN32
     enter = native("cd ") + quoted(dir) + native(" && ");
 #endif
-    bool ok = shell(enter + quoted(std::string("clang")) + native(irFlags) + native(" -c ") + name(".ll") +
-                    native(" -o ") + name(".o")) == 0 &&
+    bool ok = shell(enter + clangCommand() + native(irFlags) + native(" -c ") + name(".ll") + native(" -o ") +
+                    name(".o")) == 0 &&
               shell(enter + quoted(std::string(cCompiler)) + native(" ") + name(".o") + native(" ") + name(".rt.c") +
                     native(" -o ") + quoted(built.filename()) + native(libraries)) == 0;
 
@@ -159,7 +174,8 @@ bool buildExecutable(const std::string &ir, const fs::path &exe)
     fs::remove(rt, ignored);
     if (ok && built != exe)
     {
-        fs::copy_file(built, exe, fs::copy_options::overwrite_existing, ignored);
+        fs::remove(exe, ignored); // copy_file fails with "File exists" on MinGW even with overwrite_existing
+        fs::copy_file(built, exe, ignored);
         ok = !ignored;
         fs::remove(built, ignored);
     }
