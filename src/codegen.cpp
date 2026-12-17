@@ -943,8 +943,8 @@ class Generator
             return;
         Type self = Type::classType(prefix_ + n.name);
         currentClass_ = self.name;
-        for (const FuncDecl &ctor : n.constructors)
-            genFunction(ctor, prefix_ + n.name + ".constructor", &self);
+        for (size_t i = 0; i < n.constructors.size(); ++i)
+            genFunction(n.constructors[i], prefix_ + n.name + ".constructor." + std::to_string(i), &self);
         for (const FuncDecl &method : n.methods)
             if (!method.isAbstract)
                 genFunction(method, prefix_ + n.name + "." + method.name, &self);
@@ -1158,11 +1158,11 @@ class Generator
         std::string args = "ptr " + object;
         for (size_t i = 0; i < n.args.size(); ++i)
         {
-            Type paramType = info.decl->constructors[0].params[i].type;
+            Type paramType = info.decl->constructors[n.ctor].params[i].type;
             args += std::string(", ") + llvmType(paramType) + " " +
                     convert(genExpr(*n.args[i]), n.args[i]->type, paramType);
         }
-        line("call void @nl." + n.name + ".constructor(" + args + ")");
+        line("call void @nl." + n.name + ".constructor." + std::to_string(n.ctor) + "(" + args + ")");
         checkError();
         return object;
     }
@@ -1191,12 +1191,12 @@ class Generator
     std::string val(const SuperCall &n, const Expr &)
     {
         const std::string &base = classes_.at(currentClass_).decl->base;
-        const FuncDecl &ctor = classes_.at(base).decl->constructors[0];
+        const FuncDecl &ctor = classes_.at(base).decl->constructors[n.ctor];
         std::string args = "ptr " + emit("load ptr, ptr " + lookup("this").ptr);
         for (size_t i = 0; i < n.args.size(); ++i)
             args += std::string(", ") + llvmType(ctor.params[i].type) + " " +
                     convert(genExpr(*n.args[i]), n.args[i]->type, ctor.params[i].type);
-        line("call void @nl." + base + ".constructor(" + args + ")");
+        line("call void @nl." + base + ".constructor." + std::to_string(n.ctor) + "(" + args + ")");
         checkError();
         return "";
     }

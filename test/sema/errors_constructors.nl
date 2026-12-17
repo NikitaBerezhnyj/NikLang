@@ -2,6 +2,11 @@ class Plain { public int x; }
 class Two {
     public constructor() { }
     public constructor(int a) { }
+    public constructor(int b) { }
+}
+class Mixed {
+    public constructor(int a, float b) { }
+    public constructor(float a, int b) { }
 }
 class Hidden { constructor() { } }
 class Pair {
@@ -15,3 +20,6 @@ Pair s = new Pair("x", 2);
 Hidden h = new Hidden();
 Unknown u = new Unknown(1);
 print(new Pair(1, "b").a);
+Mixed m = new Mixed(1, 2);
+Mixed n = new Mixed("a", 2);
+Two t = new Two(1, 2);

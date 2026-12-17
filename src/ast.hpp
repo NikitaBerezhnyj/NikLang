@@ -148,11 +148,13 @@ struct ClassLit // Point { x: 1, y: 2 }
 struct SuperCall // super(1, 2) inside a constructor: runs the constructor of the base class
 {
     std::vector<ExprPtr> args;
+    int ctor = 0; // which constructor of the base class, set by sema
 };
 struct New // new Point(1, 2)
 {
     std::string name;
     std::vector<ExprPtr> args;
+    int ctor = 0; // which constructor of the class, set by sema
 };
 // For a method call `a.push(x)` the receiver is args[0] and method is set.
 struct Call
@@ -281,7 +283,7 @@ struct ClassDecl
     std::string name;
     std::vector<Param> fields;
     std::vector<FuncDecl> methods;
-    std::vector<FuncDecl> constructors;  // at most one is allowed, sema reports a second
+    std::vector<FuncDecl> constructors;  // chosen by the types of the arguments
     std::string base;                    // `extends`, program-wide after sema
     std::vector<std::string> interfaces; // `implements`, program-wide after sema
     bool isInterface = false;

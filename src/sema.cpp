@@ -50,8 +50,12 @@ struct ClassInfo
     std::unordered_set<std::string> abstractMethods; // of a class: declared here without a body
     std::unordered_set<std::string> finalMethods;
     bool hasConstructor = false;
-    std::vector<Type> constructorParams;
-    Access constructorAccess = Access::Private;
+    struct Constructor
+    {
+        std::vector<Type> params;
+        Access access;
+    };
+    std::vector<Constructor> constructors;
 };
 
 struct FuncSig
@@ -938,18 +942,21 @@ class Analyzer
             info.methodOrder.push_back(method.name);
             info.methodReturns.insert({method.name, ok ? method.ret : Type::Error});
         }
-        if (cls.constructors.size() > 1)
-            error(at, "class '" + cls.name + "' has more than one constructor");
-        if (!cls.constructors.empty())
+        for (FuncDecl &ctor : cls.constructors)
         {
-            FuncDecl &ctor = cls.constructors[0];
             info.hasConstructor = true;
-            info.constructorAccess = ctor.access;
+            ClassInfo::Constructor declared{{}, ctor.access};
             for (Param &p : ctor.params)
             {
                 resolveType(p.type, at);
-                info.constructorParams.push_back(p.type);
+                declared.params.push_back(p.type);
             }
+            bool same = false;
+            for (const ClassInfo::Constructor &other : info.constructors)
+                same = same || other.params == declared.params;
+            if (same)
+                error(at, "class '" + cls.name + "' has two constructors with the same parameter types");
+            info.constructors.push_back(std::move(declared));
         }
     }
 
@@ -1539,56 +1546,102 @@ class Analyzer
             error(e, "'" + shortName(n.name) + "' is abstract and cannot be created");
             return Type::Error;
         }
-        std::vector<Type> argTypes;
-        for (size_t i = 0; i < n.args.size(); ++i)
-            argTypes.push_back(valueOf(*n.args[i], info.hasConstructor && i < info.constructorParams.size()
-                                                       ? &info.constructorParams[i]
-                                                       : nullptr));
         Type result = Type::classType(n.name);
         if (!info.hasConstructor)
         {
+            for (ExprPtr &arg : n.args)
+                valueOf(*arg);
             error(e, "class '" + shortName(n.name) + "' has no constructor, create it as " + shortName(n.name) +
                          " { ... }");
             return result;
         }
-        if (!allowed(info.constructorAccess, n.name))
-            error(e, "the constructor of '" + shortName(n.name) + "' is " + accessName(info.constructorAccess) +
-                         ", declare it as public constructor");
-        if (argTypes.size() != info.constructorParams.size())
-        {
-            error(e, "the constructor of '" + shortName(n.name) + "' expects " +
-                         std::to_string(info.constructorParams.size()) + " argument(s) but got " +
-                         std::to_string(argTypes.size()));
+        int picked = pickConstructor(n.name, n.args, e);
+        if (picked < 0)
             return result;
-        }
-        for (size_t i = 0; i < argTypes.size(); ++i)
-            if (argTypes[i] != Type::Error && !assignable(info.constructorParams[i], argTypes[i]))
-                error(*n.args[i], "argument " + std::to_string(i + 1) + " of the constructor must be " +
-                                      quote(info.constructorParams[i]) + " but is " + quote(argTypes[i]));
+        n.ctor = picked;
+        Access access = info.constructors[picked].access;
+        if (!allowed(access, n.name))
+            error(e, "the constructor of '" + shortName(n.name) + "' is " + accessName(access) +
+                         ", declare it as public constructor");
         return result;
+    }
+
+    // Checks the arguments of `new C(...)` or `super(...)` and returns the index of the constructor they select, or -1
+    // after reporting why none does.
+    int pickConstructor(const std::string &className, std::vector<ExprPtr> &args, const Expr &e)
+    {
+        const std::vector<ClassInfo::Constructor> &all = classes_.at(className).constructors;
+        std::vector<int> sameCount;
+        for (size_t i = 0; i < all.size(); ++i)
+            if (all[i].params.size() == args.size())
+                sameCount.push_back(static_cast<int>(i));
+        std::vector<Type> argTypes;
+        for (size_t i = 0; i < args.size(); ++i)
+            argTypes.push_back(valueOf(*args[i], sameCount.size() == 1 ? &all[sameCount[0]].params[i] : nullptr));
+        std::string name = shortName(className);
+        if (sameCount.empty())
+        {
+            error(e, all.size() == 1 ? "the constructor of '" + name + "' expects " +
+                                           std::to_string(all[0].params.size()) + " argument(s) but got " +
+                                           std::to_string(args.size())
+                                     : "no constructor of '" + name + "' takes " + std::to_string(args.size()) +
+                                           " argument(s)");
+            return -1;
+        }
+        if (std::find(argTypes.begin(), argTypes.end(), Type::Error) != argTypes.end())
+            return -1;
+        std::vector<int> fits, exact;
+        for (int candidate : sameCount)
+        {
+            bool fit = true;
+            for (size_t i = 0; i < args.size(); ++i)
+                fit = fit && assignable(all[candidate].params[i], argTypes[i]);
+            if (fit)
+                fits.push_back(candidate);
+            if (fit && all[candidate].params == argTypes)
+                exact.push_back(candidate);
+        }
+        if (exact.size() == 1)
+            return exact[0];
+        if (fits.size() == 1)
+            return fits[0];
+        if (fits.empty())
+        {
+            if (sameCount.size() != 1)
+            {
+                std::string given;
+                for (const Type &t : argTypes)
+                    given += (given.empty() ? "" : ", ") + typeName(t);
+                error(e, "no constructor of '" + name + "' accepts (" + given + ")");
+                return -1;
+            }
+            for (size_t i = 0; i < args.size(); ++i)
+                if (!assignable(all[sameCount[0]].params[i], argTypes[i]))
+                    error(*args[i], "argument " + std::to_string(i + 1) + " of the constructor must be " +
+                                        quote(all[sameCount[0]].params[i]) + " but is " + quote(argTypes[i]));
+            return -1;
+        }
+        error(e, "the arguments fit several constructors of '" + name + "', convert one of them to choose");
+        return -1;
     }
 
     Type infer(SuperCall &n, const Expr &e)
     {
         std::string baseName = currentClass_.empty() ? "" : classes_.at(currentClass_).base;
         const ClassInfo *base = baseName.empty() ? nullptr : &classes_.at(baseName);
-        for (size_t i = 0; i < n.args.size(); ++i)
-            valueOf(*n.args[i], base && i < base->constructorParams.size() ? &base->constructorParams[i] : nullptr);
-        if (&e != allowedSuper_)
-            error(e, "super(...) can only be the first statement of a constructor");
-        else if (!base->hasConstructor)
-            error(e, "'" + shortName(baseName) + "' has no constructor to call");
-        else if (n.args.size() != base->constructorParams.size())
-            error(e, "the constructor of '" + shortName(baseName) + "' expects " +
-                         std::to_string(base->constructorParams.size()) + " argument(s) but got " +
-                         std::to_string(n.args.size()));
-        else
+        if (&e != allowedSuper_ || !base->hasConstructor)
         {
-            for (size_t i = 0; i < n.args.size(); ++i)
-                if (n.args[i]->type != Type::Error && !assignable(base->constructorParams[i], n.args[i]->type))
-                    error(*n.args[i], "argument " + std::to_string(i + 1) + " of the constructor must be " +
-                                          quote(base->constructorParams[i]) + " but is " + quote(n.args[i]->type));
-            if (!allowed(base->constructorAccess, baseName))
+            for (ExprPtr &arg : n.args)
+                valueOf(*arg);
+            error(e, &e != allowedSuper_ ? "super(...) can only be the first statement of a constructor"
+                                         : "'" + shortName(baseName) + "' has no constructor to call");
+            return Type::Void;
+        }
+        int picked = pickConstructor(baseName, n.args, e);
+        if (picked >= 0)
+        {
+            n.ctor = picked;
+            if (!allowed(base->constructors[picked].access, baseName))
                 error(e, "the constructor of '" + shortName(baseName) + "' is private");
         }
         return Type::Void;
