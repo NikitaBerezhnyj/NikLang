@@ -104,7 +104,10 @@ static int compare_blocks(const void *a, const void *b)
     return x < y ? -1 : x > y;
 }
 
-static void scan_word(uintptr_t word)
+// The collector reads every word of the stack, including other frames' redzones, on purpose.
+#define NO_ASAN __attribute__((no_sanitize("address")))
+
+NO_ASAN static void scan_word(uintptr_t word)
 {
     size_t low = 0, high = sorted_count;
     while (low < high)
@@ -133,20 +136,20 @@ static void scan_word(uintptr_t word)
     mark_stack[mark_count++] = block;
 }
 
-static void scan_range(const char *from, const char *to)
+NO_ASAN static void scan_range(const char *from, const char *to)
 {
     uintptr_t start = ((uintptr_t)from + 7) & ~(uintptr_t)7;
     for (uintptr_t at = start; at + sizeof(uintptr_t) <= (uintptr_t)to; at += sizeof(uintptr_t))
         scan_word(*(const uintptr_t *)at);
 }
 
-__attribute__((noinline)) static void scan_stack(void)
+NO_ASAN __attribute__((noinline)) static void scan_stack(void)
 {
     char marker;
     scan_range(&marker, stack_base);
 }
 
-static void collect(void)
+NO_ASAN static void collect(void)
 {
     if (!stack_base)
         return;

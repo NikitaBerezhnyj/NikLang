@@ -106,6 +106,13 @@ fs::path buildDirectory()
 }
 
 // clang from PATH, or on Windows the folder the LLVM installer uses when it was not added to PATH.
+// NL_CFLAGS adds flags to the C compiler that builds the runtime; the CI sanitizer job uses it for -fsanitize=address.
+std::string extraCFlags()
+{
+    const char *flags = std::getenv("NL_CFLAGS");
+    return flags ? std::string(" ") + flags : "";
+}
+
 Native clangCommand()
 {
 #ifdef _WIN32
@@ -167,7 +174,7 @@ bool buildExecutable(const std::string &ir, const fs::path &exe)
     bool ok = shell(enter + clangCommand() + native(irFlags) + native(" -c ") + name(".ll") + native(" -o ") +
                     name(".o")) == 0 &&
               shell(enter + quoted(std::string(cCompiler)) + native(" ") + name(".o") + native(" ") + name(".rt.c") +
-                    native(" -o ") + quoted(built.filename()) + native(libraries)) == 0;
+                    native(" -o ") + quoted(built.filename()) + native(libraries) + native(extraCFlags())) == 0;
 
     std::error_code ignored;
     fs::remove(ll, ignored);

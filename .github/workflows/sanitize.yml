@@ -1,0 +1,24 @@
+name: Sanitizers
+
+on:
+  push:
+    branches: [dev]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  address-sanitizer:
+    name: Runtime under AddressSanitizer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y clang ninja-build
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+      - run: cmake --build build
+      - name: Test with the runtime built with AddressSanitizer
+        env:
+          NL_CFLAGS: -fsanitize=address -fno-omit-frame-pointer -g
+          ASAN_OPTIONS: detect_leaks=0
+        run: ctest --test-dir build --output-on-failure
