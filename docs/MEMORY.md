@@ -28,7 +28,7 @@ the safety is invisible.
 6. **A global read before its declaration line has run** sees its zero value.
 7. **`extern func`** can call any C function; C can break anything.
 
-Each is assigned to a release in `ROADMAP.md`. Item 1 is the big one.
+Each is assigned to a release in `ROADMAP.md`: 1 and 4 to v0.6.0; 2, 3, 5 and 6 to v0.7.0; 7 stays by design. Item 1 is the big one.
 
 ## Reclaiming memory: a tracing garbage collector
 
@@ -45,13 +45,15 @@ Each is assigned to a release in `ROADMAP.md`. Item 1 is the big one.
 
 The design leans on a decision made in v0.2.0: every heap value is allocated through one runtime function, `nl_alloc`.
 
-- **Blocks.** Each allocation gets a small header: its size, a mark bit and a kind. The kind says what is inside:
-  `bytes` (strings, scalar lists: nothing to scan) or `words` (objects, lists of references: scan every 8-byte slot).
+- **Blocks.** Each allocation gets a small header: its size, a mark bit and one more bit: may this block contain
+  references? `bytes` blocks (the text of a string, the data buffer of a list of numbers) are never scanned. `words`
+  blocks (objects, the header of every list, the data buffer of a list of references) are scanned slot by slot. A list
+  is two blocks, a header and a data buffer, and the header must be scanned or its buffer would be freed while in use.
 - **Roots.** Three places hold references into the heap:
   - global variables: the compiler emits a table of their addresses;
   - the machine stack: scanned **conservatively** from the current stack pointer up to the base recorded at the start
     of `main`, after spilling registers with `setjmp`;
-  - the pending error (`nl_error`).
+  - the pending error (`nl_error`); error messages made by the runtime go through `nl_alloc` too, so they are collected.
 - **Conservative, non-moving.** A word on the stack or in a `words` block counts as a reference if it points inside a
   live block (interior pointers included, because generated code holds pointers to fields and elements). Blocks never
   move, so a stale integer that happens to look like an address only keeps a block alive a little longer, it never
@@ -84,7 +86,7 @@ not run finalizers, because when they run would be unpredictable.
 - **Integer overflow** becomes a catchable error (`integer overflow`) using LLVM's checked arithmetic intrinsics.
   Wrapping arithmetic can come back later as explicit named functions in `std/math`.
 - **Stack overflow** becomes a catchable error: every function entry compares the stack pointer with a limit.
-- **Out of memory** becomes a catchable error after one forced collection fails to free enough.
+- **Out of memory** becomes a catchable error after one forced collection fails to free enough (v0.6.0, with the collector).
 - **Null** becomes opt-in: `T?` is a value that may be null, `T` never is. Reading a `T?` requires `?.`, `??` or a check
   that the compiler can see. Together with definite initialization (a field or global must be set before it is read)
   this removes the `null reference` error from correctly typed code.
