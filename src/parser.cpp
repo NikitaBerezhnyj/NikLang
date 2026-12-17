@@ -177,6 +177,8 @@ class Parser
             case TokenKind::KwConst:
             case TokenKind::KwClass:
             case TokenKind::KwInterface:
+            case TokenKind::KwAbstract:
+            case TokenKind::KwFinal:
             case TokenKind::KwEnum:
             case TokenKind::KwImport:
             case TokenKind::KwExport:
@@ -325,7 +327,8 @@ class Parser
         StmtPtr item;
         if (check(TokenKind::KwFunc))
             item = parseFunc();
-        else if (check(TokenKind::KwClass) || check(TokenKind::KwInterface))
+        else if (check(TokenKind::KwClass) || check(TokenKind::KwInterface) || check(TokenKind::KwAbstract) ||
+                 check(TokenKind::KwFinal))
             item = parseClass();
         else if (check(TokenKind::KwEnum))
             item = parseEnum();
@@ -355,6 +358,8 @@ class Parser
             return parseFunc();
         case TokenKind::KwClass:
         case TokenKind::KwInterface:
+        case TokenKind::KwAbstract:
+        case TokenKind::KwFinal:
             return parseClass();
         case TokenKind::KwEnum:
             return parseEnum();
@@ -419,9 +424,17 @@ class Parser
 
     StmtPtr parseClass()
     {
-        const Token &keyword = advance();
         ClassDecl node;
+        while (check(TokenKind::KwAbstract) || check(TokenKind::KwFinal))
+            (advance().kind == TokenKind::KwAbstract ? node.isAbstract : node.isFinal) = true;
+        if (!check(TokenKind::KwClass) && !check(TokenKind::KwInterface))
+            fail(peek(), "expected 'class' but found " + describe(peek()));
+        const Token &keyword = advance();
         node.isInterface = keyword.kind == TokenKind::KwInterface;
+        if (node.isInterface && (node.isAbstract || node.isFinal))
+            fail(keyword, "an interface cannot be abstract or final");
+        if (node.isAbstract && node.isFinal)
+            fail(keyword, "a class cannot be both abstract and final");
         node.name = expect(TokenKind::Identifier, node.isInterface ? "an interface name" : "a class name").text;
         if (node.isInterface && match(TokenKind::KwExtends))
         {
@@ -460,18 +473,34 @@ class Parser
                 access = Access::Protected;
             else
                 match(TokenKind::KwPrivate);
-            bool isOverride = match(TokenKind::KwOverride);
+            bool isOverride = false, isFinal = false, isAbstract = false;
+            for (;;)
+            {
+                if (match(TokenKind::KwOverride))
+                    isOverride = true;
+                else if (match(TokenKind::KwFinal))
+                    isFinal = true;
+                else if (match(TokenKind::KwAbstract))
+                    isAbstract = true;
+                else
+                    break;
+            }
             if (match(TokenKind::KwFunc))
             {
-                node.methods.push_back(parseFuncRest());
+                if (isFinal && isAbstract)
+                    fail(peek(), "a method cannot be both abstract and final");
+                node.methods.push_back(parseFuncRest(false, isAbstract));
                 node.methods.back().access = access;
                 node.methods.back().isOverride = isOverride;
+                node.methods.back().isFinal = isFinal;
                 continue;
             }
-            if (isOverride)
-                fail(peek(), "'override' must be followed by 'func'");
+            if (isOverride || isAbstract)
+                fail(peek(), "'override' and 'abstract' must be followed by 'func'");
             if (match(TokenKind::KwConstructor))
             {
+                if (isFinal)
+                    fail(peek(), "a constructor cannot be final");
                 FuncDecl ctor;
                 ctor.name = "constructor";
                 ctor.access = access;
@@ -480,17 +509,18 @@ class Parser
                 continue;
             }
             Type type = parseType();
-            node.fields.push_back({type, expect(TokenKind::Identifier, "a field name").text, access});
+            node.fields.push_back({type, expect(TokenKind::Identifier, "a field name").text, access, isFinal});
             expect(TokenKind::Semicolon, "';'");
         }
         expect(TokenKind::RBrace, "'}'");
         return makeStmt(keyword, std::move(node));
     }
 
-    FuncDecl parseFuncRest(bool isExtern = false)
+    FuncDecl parseFuncRest(bool isExtern = false, bool isAbstract = false)
     {
         FuncDecl func;
         func.isExtern = isExtern;
+        func.isAbstract = isAbstract;
         func.name = expect(TokenKind::Identifier, "a function name").text;
         parseSignatureAndBody(func);
         return func;

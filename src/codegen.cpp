@@ -946,7 +946,8 @@ class Generator
         for (const FuncDecl &ctor : n.constructors)
             genFunction(ctor, prefix_ + n.name + ".constructor", &self);
         for (const FuncDecl &method : n.methods)
-            genFunction(method, prefix_ + n.name + "." + method.name, &self);
+            if (!method.isAbstract)
+                genFunction(method, prefix_ + n.name + "." + method.name, &self);
     }
 
     void genFunction(const FuncDecl &n, const std::string &symbol, const Type *self)

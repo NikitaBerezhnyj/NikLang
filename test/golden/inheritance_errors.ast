@@ -8,6 +8,6 @@ test/parser/inheritance_errors.nl:4:17: error: expected a base class name but fo
 test/parser/inheritance_errors.nl:4:19: error: expected an expression but found '}'
 test/parser/inheritance_errors.nl:5:20: error: expected an interface name but found '{'
 test/parser/inheritance_errors.nl:5:22: error: expected an expression but found '}'
-test/parser/inheritance_errors.nl:6:20: error: 'override' must be followed by 'func'
+test/parser/inheritance_errors.nl:6:20: error: 'override' and 'abstract' must be followed by 'func'
 test/parser/inheritance_errors.nl:6:27: error: expected an expression but found '}'
 test/parser/inheritance_errors.nl:8:14: error: expected '(' or '.' after 'super' but found ';'

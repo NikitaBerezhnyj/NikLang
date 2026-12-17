@@ -260,6 +260,7 @@ struct Param
     Type type;
     std::string name;
     Access access = Access::Private; // fields only
+    bool isFinal = false;            // fields only: set in the constructor or the class literal, never later
 };
 struct FuncDecl
 {
@@ -271,7 +272,8 @@ struct FuncDecl
     bool isExtern = false;           // a C function declared without a body
     Access access = Access::Private; // methods only
     bool isOverride = false;
-    bool isAbstract = false; // an interface method: a signature without a body
+    bool isFinal = false;    // cannot be overridden
+    bool isAbstract = false; // an interface or abstract class method: a signature without a body
 };
 
 struct ClassDecl
@@ -283,6 +285,8 @@ struct ClassDecl
     std::string base;                    // `extends`, program-wide after sema
     std::vector<std::string> interfaces; // `implements`, program-wide after sema
     bool isInterface = false;
+    bool isAbstract = false; // cannot be created, may have abstract methods
+    bool isFinal = false;    // cannot be extended
     bool exported = false;
 };
 struct EnumDecl

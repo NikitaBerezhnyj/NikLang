@@ -45,6 +45,10 @@ struct ClassInfo
     std::string base;                    // program-wide name of the class it extends, or empty
     std::vector<std::string> interfaces; // program-wide names
     bool isInterface = false;
+    bool isAbstract = false;
+    bool isFinal = false;
+    std::unordered_set<std::string> abstractMethods; // of a class: declared here without a body
+    std::unordered_set<std::string> finalMethods;
     bool hasConstructor = false;
     std::vector<Type> constructorParams;
     Access constructorAccess = Access::Private;
@@ -361,6 +365,7 @@ class Analyzer
     std::unordered_set<std::string> narrowed_; // variables known not to be null at this point
     bool inFunction_ = false;
     const Expr *allowedSuper_ = nullptr; // the super(...) call that opens the constructor being checked
+    bool inConstructor_ = false;
     std::string currentClass_;           // program-wide name of the class whose method is being checked, or empty
 
     template <class Node> void error(const Node &at, std::string message)
@@ -729,6 +734,8 @@ class Analyzer
         }
         visibleClasses_[cls.name] = prefix_ + cls.name;
         classes_[prefix_ + cls.name].isInterface = cls.isInterface;
+        classes_[prefix_ + cls.name].isAbstract = cls.isAbstract;
+        classes_[prefix_ + cls.name].isFinal = cls.isFinal;
         accepted_.insert(&cls);
         if (cls.exported)
             exports_[module_][cls.name] = {Export::Kind::Class, prefix_ + cls.name};
@@ -794,6 +801,13 @@ class Analyzer
             return;
         }
         const ClassInfo *base = info.base.empty() ? nullptr : &classes_.at(info.base);
+        if (base && base->isFinal)
+            error(at, "class '" + shortName(info.base) + "' is final and cannot be extended");
+        if (!cls.isAbstract && !info.abstractMethods.empty())
+            error(at, "class '" + cls.name + "' has abstract methods, write 'abstract class'");
+        for (const FuncDecl &method : cls.methods)
+            if (method.isAbstract && method.access == Access::Private)
+                error(at, "the abstract method '" + method.name + "' cannot be private");
         for (const Param &field : info.fields)
             if (base && findField(info.base, field.name).field)
                 error(at, "field '" + field.name + "' is already declared in '" + shortName(info.base) + "'");
@@ -813,7 +827,10 @@ class Analyzer
                 continue;
             }
             Access parent = inherited.info->methodAccess.at(method.name);
-            if (!method.isOverride)
+            if (inherited.info->finalMethods.count(method.name))
+                error(at, "'" + method.name + "' is final in '" + shortName(inherited.owner) +
+                              "' and cannot be overridden");
+            else if (!method.isOverride)
                 error(at, "'" + method.name + "' already exists in '" + shortName(inherited.owner) +
                               "', write 'override' to replace it");
             else if (parent == Access::Private)
@@ -826,6 +843,13 @@ class Analyzer
                 error(at, "'" + method.name + "' cannot be less visible than it is in '" + shortName(inherited.owner) +
                               "'");
         }
+        if (!cls.isAbstract)
+            for (std::string owner = info.base; !owner.empty(); owner = classes_.at(owner).base)
+                for (const std::string &method : classes_.at(owner).methodOrder)
+                    if (classes_.at(owner).abstractMethods.count(method) &&
+                        findMethod(self, method).info->abstractMethods.count(method))
+                        error(at, "class '" + cls.name + "' does not implement the abstract method '" + method +
+                                      "' of '" + shortName(owner) + "'");
         std::vector<std::string> required;
         for (const std::string &name : info.interfaces)
             for (const std::string &parent : interfaceClosure(name))
@@ -907,6 +931,10 @@ class Analyzer
             }
             info.methodParams[method.name] = std::move(params);
             info.methodAccess[method.name] = method.access;
+            if (method.isAbstract && !cls.isInterface)
+                info.abstractMethods.insert(method.name);
+            if (method.isFinal)
+                info.finalMethods.insert(method.name);
             info.methodOrder.push_back(method.name);
             info.methodReturns.insert({method.name, ok ? method.ret : Type::Error});
         }
@@ -1247,7 +1275,9 @@ class Analyzer
             if (baseHasConstructor && !callsSuper)
                 error(s, "the constructor of '" + n.name + "' must start with super(...)");
             allowedSuper_ = callsSuper ? std::get<ExprStmt>(ctor.body.stmts[0]->node).expr.get() : nullptr;
+            inConstructor_ = true;
             checkFunction(ctor, s, &self);
+            inConstructor_ = false;
             allowedSuper_ = nullptr;
             std::unordered_set<std::string> assigned;
             collectAssigned(ctor.body, assigned);
@@ -1265,7 +1295,7 @@ class Analyzer
 
     void checkFunction(FuncDecl &n, const Stmt &s, const Type *self)
     {
-        if (n.isExtern)
+        if (n.isExtern || n.isAbstract)
             return;
         currentRet_ = n.ret;
         auto savedNarrowed = std::move(narrowed_);
@@ -1444,6 +1474,13 @@ class Analyzer
             error(e, "'" + shortName(n.name) + "' is an interface and cannot be created");
             return Type::Error;
         }
+        if (it->second.isAbstract)
+        {
+            for (FieldInit &init : n.fields)
+                valueOf(*init.value);
+            error(e, "'" + shortName(n.name) + "' is abstract and cannot be created");
+            return Type::Error;
+        }
         if (it->second.hasConstructor)
         {
             for (FieldInit &init : n.fields)
@@ -1493,6 +1530,13 @@ class Analyzer
             for (ExprPtr &arg : n.args)
                 valueOf(*arg);
             error(e, "'" + shortName(n.name) + "' is an interface and cannot be created");
+            return Type::Error;
+        }
+        if (info.isAbstract)
+        {
+            for (ExprPtr &arg : n.args)
+                valueOf(*arg);
+            error(e, "'" + shortName(n.name) + "' is abstract and cannot be created");
             return Type::Error;
         }
         std::vector<Type> argTypes;
@@ -1684,6 +1728,16 @@ class Analyzer
             error(target, "cannot assign to an enum value");
             return false;
         }
+        if (auto *member = std::get_if<Member>(&target.node); member && member->base->type.kind == TypeKind::Class)
+        {
+            FieldRef found = findField(member->base->type.name, member->name);
+            auto *self = std::get_if<Ident>(&member->base->node);
+            if (found.field && found.field->isFinal && !(inConstructor_ && self && self->name == "this"))
+            {
+                error(target, "the field '" + member->name + "' is final and can only be set in a constructor");
+                return false;
+            }
+        }
         auto *index = std::get_if<Index>(&target.node);
         if (index && index->base->type == Type::String)
         {
@@ -1863,6 +1917,8 @@ class Analyzer
         auto params = info.methodParams.find(n.callee);
         if (n.isSuper)
             n.symbol = found.owner;
+        if (n.isSuper && info.abstractMethods.count(n.callee))
+            error(e, "'" + n.callee + "' is abstract in '" + shortName(found.owner) + "' and has no code to call");
         if (!allowed(info.methodAccess.at(n.callee), found.owner))
             error(e, "the method '" + n.callee + "' of '" + shortName(found.owner) + "' is " +
                          accessName(info.methodAccess.at(n.callee)));

@@ -328,24 +328,25 @@ class Printer
     }
     void print(const ClassDecl &n, int d)
     {
-        line(d) << (n.exported ? "export " : "") << (n.isInterface ? "interface " : "class ") << n.name;
+        line(d) << (n.exported ? "export " : "") << (n.isAbstract ? "abstract " : "") << (n.isFinal ? "final " : "")
+                << (n.isInterface ? "interface " : "class ") << n.name;
         if (!n.base.empty())
             out_ << " extends " << n.base;
         for (size_t i = 0; i < n.interfaces.size(); ++i)
-            out_ << (i ? ", " : " implements ") << n.interfaces[i];
+            out_ << (i ? ", " : n.isInterface ? " extends " : " implements ") << n.interfaces[i];
         out_ << '\n';
         for (const Param &field : n.fields)
-            line(d + 1) << "field " << accessName(field.access) << ' ' << typeName(field.type) << ' ' << field.name
-                        << '\n';
+            line(d + 1) << "field " << accessName(field.access) << (field.isFinal ? " final " : " ")
+                        << typeName(field.type) << ' ' << field.name << '\n';
         for (const FuncDecl &ctor : n.constructors)
             print(ctor, d + 1);
         for (const FuncDecl &method : n.methods)
-            print(method, d + 1);
+            print(method, d + 1, !n.isInterface);
     }
-    void print(const FuncDecl &n, int d)
+    void print(const FuncDecl &n, int d, bool showAbstract = true)
     {
         line(d) << (n.exported ? "export " : "") << (n.isExtern ? "extern " : "") << (n.isOverride ? "override " : "")
-                << "func " << n.name << '(';
+                << (n.isFinal ? "final " : "") << (n.isAbstract && showAbstract ? "abstract " : "") << "func " << n.name << '(';
         for (size_t i = 0; i < n.params.size(); ++i)
             out_ << (i ? ", " : "") << typeName(n.params[i].type) << ' ' << n.params[i].name;
         out_ << ") -> " << typeName(n.ret) << '\n';

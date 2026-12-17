@@ -41,6 +41,8 @@ const std::unordered_map<std::string_view, TokenKind> keywords = {
     {"implements", TokenKind::KwImplements},
     {"interface", TokenKind::KwInterface},
     {"override", TokenKind::KwOverride},
+    {"final", TokenKind::KwFinal},
+    {"abstract", TokenKind::KwAbstract},
     {"super", TokenKind::KwSuper},
     {"new", TokenKind::KwNew},
     {"constructor", TokenKind::KwConstructor},

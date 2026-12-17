@@ -1,0 +1,8 @@
+test/sema/errors_abstract_final.nl:8:1: error: class 'NoBody' has abstract methods, write 'abstract class'
+test/sema/errors_abstract_final.nl:9:1: error: class 'Lazy' does not implement the abstract method 'run' of 'A'
+test/sema/errors_abstract_final.nl:10:1: error: 'stop' is final in 'A' and cannot be overridden
+test/sema/errors_abstract_final.nl:16:1: error: class 'Done' is final and cannot be extended
+test/sema/errors_abstract_final.nl:6:28: error: the field 'id' is final and can only be set in a constructor
+test/sema/errors_abstract_final.nl:12:48: error: 'run' is abstract in 'A' and has no code to call
+test/sema/errors_abstract_final.nl:17:7: error: 'A' is abstract and cannot be created
+test/sema/errors_abstract_final.nl:18:7: error: 'A' is abstract and cannot be created
