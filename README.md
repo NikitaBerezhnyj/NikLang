@@ -139,7 +139,7 @@ Text is Unicode: a string is UTF-8, `len`, `s[i]` and `substring` count characte
 
 Members are private unless marked `public` or `protected`. Other files are imported by path (`import { Point } from "./geometry.nl";`) and only what is marked `export` is visible to them.
 
-More programs live in [`test/`](test). The grammar is in [`docs/grammar.txt`](docs/grammar.txt), the implementation plan in [`docs/PLAN.md`](docs/PLAN.md) and the list of planned features in [`docs/ROADMAP.md`](docs/ROADMAP.md).
+More programs live in [`test/`](test). The grammar is in [`docs/grammar.txt`](docs/grammar.txt) and the list of planned features in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Requirements
 

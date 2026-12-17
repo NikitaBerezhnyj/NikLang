@@ -157,7 +157,7 @@ Constants, classes and modules
     declared without a value (unless a field is a class reference, which has no zero), and a const struct cannot have
     a field changed. A struct takes 8 bytes for its type tag plus 8 per field.
   - import { name as other } renames an import; the original name is not declared in the file.
-  - import and export, file paths and libraries: see docs/ROADMAP.md. Statements may appear at the top level only in the
+  - import and export, file paths and libraries: see docs/SPEC.md. Statements may appear at the top level only in the
     main file; other files hold imports, declarations and variable or constant declarations. Only func, class and const
     can be exported.
   - extern func declares a C function the linker resolves; it is meant for the standard library.
