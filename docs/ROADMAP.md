@@ -21,18 +21,17 @@ comes first, and what is hardest or riskiest comes last. How memory will work is
 
 Each release lists what it adds and why it sits where it does.
 
-- **v0.6.0, text and memory.** Strings become real Unicode text, Cyrillic works everywhere (see "Text" below), and
+- **v0.6.0, text and memory** (done). Strings are Unicode text and Cyrillic works everywhere (see "Text" below), and
   memory is reclaimed by a garbage collector (see [MEMORY.md](MEMORY.md)).
-  - Text: UTF-8 validated strings, `char` as a code point, `len` and `s[i]` and `substring` in characters, `byteLen`,
-    `\u{...}` escapes, Unicode-aware `toUpper` / `toLower`, string helpers (`split`, `join`, `trim`, `contains`,
-    `startsWith`, `endsWith`, `replace`), non-ASCII paths and arguments in the compiler on Windows, Unicode identifiers.
-  - Memory: a header on every block, roots, mark and sweep, `gc()` and `memoryUsed()`, catchable out-of-memory,
-    the stress mode and leak tests in CI, an AddressSanitizer job.
-    _Why together:_ both change the layout of every heap block. A string gets a header (byte length, character length,
-    ASCII flag) and every block gets a collector header; doing them in one release means the allocation paths in the
-    runtime change once, and the stress mode then covers every later feature as it lands.
-    _Why first:_ the Cyrillic bug is the most visible one, and everything after it (collections, closures, files)
-    allocates and is better written on top of a runtime that frees.
+  - Text, done: `char` is a code point, `len`, `s[i]`, `substring` and `indexOf` count characters, Unicode identifiers,
+    UTF-8 repair of console and stdin input, Cyrillic paths, arguments and temp directories in the compiler on Windows.
+  - Memory, done: mark and sweep with a conservative stack scan, `gc()` and `memoryUsed()`, the `NL_GC_STRESS=1` mode
+    and a stress copy of the main tests in CI.
+  - Moved on: `byteLen`, `\u{...}` escapes, Unicode-aware `toUpper` / `toLower` and the string helpers (`split`, `join`,
+    `trim`, `contains`, `startsWith`, `endsWith`, `replace`) go to v0.11.0 with the rest of the library. A catchable
+    out-of-memory and an AddressSanitizer CI job go to v0.7.0 with the other catchable runtime errors.
+  _Why together:_ the Cyrillic bug was the most visible one, and everything after it (collections, closures, files)
+  allocates and is better written on top of a runtime that frees.
 - **v0.7.0, safe values.** Null safety (`T?`, `?.`, `??`, flow-sensitive checks), definite initialization (fields and
   globals; this also removes the "global read before its line" hole), checked integer overflow, catchable stack
   overflow, printing objects through a `toString()` method.
@@ -115,21 +114,22 @@ q.x = 100;         // p.x is still 1
 Enums that carry data (see Decisions), threads and async (when they come they are share-nothing with message passing), a package manager and third-party
 packages, operator overloading, reflection, macros, user-visible `unsafe`.
 
-## Text (proposed, to be confirmed before v0.6.0 starts)
+## Text (v0.6.0)
 
 - A string is always valid UTF-8. Input that is not valid (console, files, arguments) is repaired with U+FFFD at the
   boundary, so no later operation has to cope with broken text.
 - `char` is a Unicode code point, not a byte: `'я'`, `'\u{044F}'`. Lists of `char` use four bytes per element.
 - `len(s)`, `s[i]`, `substring`, `indexOf` count characters (code points). `byteLen(s)` counts bytes. `<` and `>`
   compare by code point, which for UTF-8 is the same as comparing bytes.
-- Every string carries its byte length, its character length and an "ASCII only" flag, so `len` is O(1) always and
-  `s[i]` is O(1) for ASCII text. For other text it walks from the last used position, so a loop over `s[0]`, `s[1]`, ...
-  is still linear overall; `for (char c in s)` is the preferred form.
+- A string is a plain zero-terminated UTF-8 array, so `len` and `s[i]` walk the text: O(n). A loop over `s[0]`, `s[1]`,
+  ... is quadratic on long strings. A cached length and an "ASCII only" flag in the block header would make them O(1);
+  it is worth adding when a program is slow because of it.
 - A character here is a code point. A letter written as two code points (`е` plus a combining accent) counts as two;
   this is documented, and grapheme-aware helpers are a library matter (v0.11.0), not a language one.
 - Source files are UTF-8 (a leading BOM is skipped). Identifiers may use any Unicode letter.
-- On Windows the compiler reads its arguments and paths as UTF-16 and converts them to UTF-8 internally, starts clang
-  and the linker without going through `cmd`, and the runtime reads and writes the console as UTF-16 converted to UTF-8.
+- On Windows the compiler reads its arguments and paths as UTF-16 and converts them to UTF-8 internally; the build
+  runs in a temporary directory under ASCII file names (its short name when the user name is Cyrillic), and the runtime
+  reads the console with `ReadConsoleW`. `input()` from a real console is the one path no automated test covers.
 
 ## Arrays and lists (decided)
 

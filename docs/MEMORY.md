@@ -15,20 +15,19 @@ the safety is invisible.
 | Null dereference | checked, catchable `null reference` |
 | Uninitialized memory | impossible: every value starts at its zero value |
 | Pointer arithmetic, casts between types | not in the language |
-| Use after free, double free | impossible: nothing is ever freed (this is the leak below) |
+| Use after free, double free | impossible: only the collector frees, and only what nothing can reach |
 | Division by zero | checked, catchable |
 
 ## What is not safe yet
 
-1. **Nothing is freed.** Every string, list and object stays until the program ends. A long-running program runs out of memory.
-2. **Integer overflow wraps silently.**
-3. **Deep recursion crashes** the process with a segmentation fault.
-4. **Out of memory ends the program** with a message instead of a catchable error.
-5. **`null` is a value of every class type**, so any object access can fail at run time.
-6. **A global read before its declaration line has run** sees its zero value.
-7. **`extern func`** can call any C function; C can break anything.
+1. **Integer overflow wraps silently.**
+2. **Deep recursion crashes** the process with a segmentation fault.
+3. **Out of memory ends the program** with a message instead of a catchable error.
+4. **`null` is a value of every class type**, so any object access can fail at run time.
+5. **A global read before its declaration line has run** sees its zero value.
+6. **`extern func`** can call any C function; C can break anything.
 
-Each is assigned to a release in `ROADMAP.md`: 1 and 4 to v0.6.0; 2, 3, 5 and 6 to v0.7.0; 7 stays by design. Item 1 is the big one.
+Each is assigned to a release in `ROADMAP.md`: 1 to 5 to v0.7.0; 6 stays by design. The collector (v0.6.0) closed the leak.
 
 ## Reclaiming memory: a tracing garbage collector
 
@@ -51,8 +50,8 @@ The design leans on a decision made in v0.2.0: every heap value is allocated thr
   is two blocks, a header and a data buffer, and the header must be scanned or its buffer would be freed while in use.
 - **Roots.** Three places hold references into the heap:
   - global variables: the compiler emits a table of their addresses;
-  - the machine stack: scanned **conservatively** from the current stack pointer up to the base recorded at the start
-    of `main`, after spilling registers with `setjmp`;
+  - the machine stack: scanned **conservatively** from the current stack pointer up to the base of the stack (the frame
+    of `main`; on Windows the top of the thread's stack, because the frame address there can lie below locals), after spilling registers with `setjmp`;
   - the pending error (`nl_error`); error messages made by the runtime go through `nl_alloc` too, so they are collected.
 - **Conservative, non-moving.** A word on the stack or in a `words` block counts as a reference if it points inside a
   live block (interior pointers included, because generated code holds pointers to fields and elements). Blocks never
@@ -76,17 +75,16 @@ not run finalizers, because when they run would be unpredictable.
 
 ### How we know it is right
 
-- A stress mode (`NL_GC_STRESS=1`) collects at every allocation. Every golden test runs under it in CI.
-- A leak test allocates ten million short-lived strings and objects in a loop and asserts a bounded heap.
-- A cycle test builds and drops large cyclic structures.
-- The runtime is built with AddressSanitizer in one CI job.
+- A stress mode (`NL_GC_STRESS=1`) collects at every allocation. A copy of the main golden tests runs under it (`stress_*` in ctest).
+- `test/run/gc.nl` allocates in a loop and drops cyclic structures and asserts that the peak heap stays small.
+- Not done yet: an AddressSanitizer build of the runtime in CI (v0.7.0).
 
 ## The other holes
 
 - **Integer overflow** becomes a catchable error (`integer overflow`) using LLVM's checked arithmetic intrinsics.
   Wrapping arithmetic can come back later as explicit named functions in `std/math`.
 - **Stack overflow** becomes a catchable error: every function entry compares the stack pointer with a limit.
-- **Out of memory** becomes a catchable error after one forced collection fails to free enough (v0.6.0, with the collector).
+- **Out of memory** becomes a catchable error after one forced collection fails to free enough (v0.7.0; v0.6.0 still ends the program).
 - **Null** becomes opt-in: `T?` is a value that may be null, `T` never is. Reading a `T?` requires `?.`, `??` or a check
   that the compiler can see. Together with definite initialization (a field or global must be set before it is read)
   this removes the `null reference` error from correctly typed code.
