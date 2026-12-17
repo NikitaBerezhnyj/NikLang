@@ -1,64 +1,86 @@
-# NikLang: what a 1.0 needs
+# NikLang: the road to 1.0
 
-Stages 0-4 (toolchain, lexer, parser, sema, codegen) are done, v0.2.0 (strings, arrays, lists) and v0.3.0 (errors, const, classes, modules) are released, and v0.4.0 (object-oriented programming) and v0.5.0 (enums, match, for-in, error objects) are ready. Order below is a suggestion.
+v0.2.0 to v0.3.0 are released; v0.4.0 (object-oriented programming) and v0.5.0 (enums, match, for-in, error objects) are
+ready. Everything still missing is assigned to a release below. The order follows two rules: what other work depends on
+comes first, and what is hardest or riskiest comes last. How memory will work is in [MEMORY.md](MEMORY.md).
 
-## Core, already planned
+## Done
 
-- [x] Semantic analysis: scopes, types, int -> float widening, builtins (stage 3)
-- [x] LLVM IR codegen and runtime (stage 4)
-- [x] break / continue
-- [x] `const`: a variable that cannot be assigned again (shallow: the contents of a const list can still change)
-
-## Builtins
-
-- `print(a, b, ...)`: any number of arguments of any built-in type, compiler intrinsic
-- `input() -> string`, `toInt(string)`, `toFloat(string)`, `toString(any)`
-- A failed conversion throws a catchable error
-
-## Needed to write real programs
-
-- [x] Strings: `+`, `+=`, template literals, `len`, `substring`, `indexOf`, `repeat`
-- [x] Strings: read-only indexing `s[i]` (a byte)
-- [x] Strings: ordering comparison `<` `>` (byte order)
-- [ ] Strings: Unicode-aware length and indexing (`len` and `s[i]` work on bytes today)
-- [x] Arrays and lists: `int[3]`, `int[]`, nested, `len`, `push`, `pop`, bounds-checked indexing
-- [ ] Maps (need types with parameters first); memory is never freed yet (reference counting later)
-- [x] Type inference for locals: `var x = 5;` (needs a value; `var p = null;` is an error)
-- [x] Errors: `throw` a string, `try` / `catch (string e)` / `finally`; runtime errors are catchable
-- [x] Error values richer than a string: `throw` any object, several `catch` clauses by type
-- [x] Classes with fields, methods and `null`
-- [ ] Enums, `match`
-- [x] Object-oriented programming: `extends`, `override`, `super`, `interface`, `private` / `public`, constructors
-- [x] Modules: `import` / `export`, several files per build
-- [x] `extern func` declarations of C functions
-- [x] Standard library: `std/math`
-- [ ] Standard library: file I/O, command-line arguments
-- [ ] Function values / lambdas
-
-## Decide before strings and arrays
-
-- Memory management for heap values: start with never freeing, then reference counting or ownership
-- Integer overflow and division by zero behaviour
-- A function called before a global's declaration line runs sees its zero value; keep that, or add a definite-assignment check
-
-## Later
-
-- Generics, interfaces (`trait`), optional values (null safety), string interpolation, LSP
+- Toolchain, lexer, parser, semantic analysis, LLVM IR codegen, runtime
+- `int`, `float`, `bool`, `string`, `char`; `var`, `const`; `if` / `elif` / `else`, `while`, `for`, `for-in`, `match`,
+  `break`, `continue`; functions
+- Strings with `+`, templates, `len`, `substring`, `indexOf`, `repeat`, `s[i]`, `<` `>` (all byte based for now)
+- Arrays `int[3]`, lists `int[]`, nested, `len` / `push` / `pop`, bounds-checked indexing
+- Errors: `throw` a string or an object, `try` / `catch` by type / `finally`, catchable runtime errors
+- Classes, constructors, `new`, `extends`, `override`, `super`, interfaces, `public` / `protected` / `private`, `null`
+- Enums
+- Modules (`import` / `export`), `extern func`, `std/math`
+- Builtins: `print`, `input`, `toInt`, `toFloat`, `toString`
 
 ## Release plan
 
-- **v0.2.0, data (done).** `break`/`continue` (done), memory strategy for heap values (allocate through one runtime
-  function and never free), strings (`+`, `len`, `s[i]`, comparison, `substring`, `indexOf`), arrays and lists,
-  bounds-checked indexing with a readable runtime error. Released when all of that works on the three platforms.
-- **v0.3.0, structure (done).** Errors (`throw`, `try` / `catch` / `finally`, catchable runtime errors; done), `const`,
-  classes, modules (`import` / `export`), `extern func` and `std/math`.
-- **v0.4.0, object-oriented programming (done).** `var`, inheritance (`extends`, `override`, `super`), interfaces,
-  `private` / `public`, constructors. `var` goes first because it is small and independent.
-- **v0.5.0, types (done).** Enums and `match`, `for (T x in xs)`, and error values richer than a string (`throw` any
-  object, several `catch` clauses by type).
-- **v0.6.0, maps.** Maps need types with parameters (`map<string, int>`), which is a change of the type system on its
-  own, so they are a release of their own.
-- After that: memory management (reference counting), Unicode-aware strings, file I/O, lambdas.
+Each release lists what it adds and why it sits where it does.
+
+- **v0.6.0, text.** Strings become real Unicode text and Cyrillic works everywhere (see "Text" below): UTF-8 validated
+  strings, `char` as a code point, `len` and `s[i]` and `substring` in characters, `byteLen`, `\u{...}` escapes,
+  Unicode-aware `toUpper` / `toLower`, string helpers (`split`, `join`, `trim`, `contains`, `startsWith`, `endsWith`,
+  `replace`); non-ASCII paths and arguments in the compiler on Windows; Unicode identifiers.
+  *Why now:* it is a representation change confined to the string runtime, it fixes the most visible bug, and nothing
+  else depends on it.
+- **v0.7.0, safe values.** Null safety (`T?`, `?.`, `??`, flow-sensitive checks), definite initialization (fields and
+  globals; this also removes the "global read before its line" hole), checked integer overflow, catchable stack overflow
+  and out-of-memory, printing objects through a `toString()` method.
+  *Why now:* it settles the meaning of "a value" before generics and collections are built on top of it. A `map.get`
+  that may find nothing should return `V?`.
+- **v0.8.0, language polish.** `match` as an expression, `static` members, abstract classes, interfaces that extend
+  interfaces, several constructors, `final`, `import { a as b }`, `std/math` for `int`, a proper error for
+  `for (x in notACollection)`.
+  *Why now:* small, independent, each makes later library code nicer to write. Static members are needed for factories
+  such as `Map.of(...)`.
+- **v0.9.0, generics and collections.** Type parameters on functions, classes and interfaces (`class Box<T>`,
+  `func first<T>(T[] xs) -> T`), compiled by monomorphization (one copy per used type), bounds written as interfaces
+  (`T extends Comparable`). In the standard library: `Map<K, V>`, `Set<T>`, `sort`, `contains`, `indexOf` for lists.
+  *Why now:* maps were waiting on parameterized types, and null safety from v0.7.0 gives them a clean `get`.
+- **v0.10.0, memory.** The tracing garbage collector from [MEMORY.md](MEMORY.md): headers on every block, roots, mark
+  and sweep, `gc()` and `memoryUsed()`, the stress mode and leak tests in CI, an AddressSanitizer job.
+  *Why here:* by now the runtime layout (strings, lists, objects, error flag) has stopped changing, and the
+  collector has to know all of it. It is also the riskiest change to the runtime, so it needs the test suite to be large.
+  Closures and file buffers (next two releases) assume it exists.
+- **v0.11.0, function values.** Function types (`func(int) -> int`), lambdas `(x) => x * 2`, closures that capture
+  variables, and the list operations built on them: `map`, `filter`, `reduce`, `forEach`, `sort(by)`.
+  *Why after the collector:* a closure's captured variables must outlive the call that made it, which means heap
+  environments; without a collector every closure would leak.
+- **v0.12.0, standard library and I/O.** `std/io` (files, `close`, reading lines, writing), command-line arguments,
+  environment, exit codes, `std/time`, `std/random`, `std/text`. Unicode normalization and grapheme-aware helpers if
+  there is demand.
+  *Why late:* it is breadth, not depth, it needs strings (v0.6.0), errors, collections and the collector, and is best
+  written once the language stops changing.
+- **v0.13.0, tooling.** `niklang fmt`, `niklang test` with a test syntax, a language server (diagnostics, go to
+  definition, hover), better diagnostics with source excerpts, macOS builds again when a runner is available.
+  *Why late:* the language server needs the compiler's front end to be stable.
+- **v1.0.0, stable.** Optimization pipeline (`-O2`) with benchmarks, fuzzing of the lexer, parser and runtime, a security
+  review, the language specification frozen and written down, documentation, and a promise not to break programs.
+
+## Not planned before 1.0
+
+Threads and async (when they come they are share-nothing with message passing), a package manager and third-party
+packages, enums that carry data (tagged unions), operator overloading, reflection, macros, user-visible `unsafe`.
+
+## Text (decided)
+
+- A string is always valid UTF-8. Input that is not valid (console, files, arguments) is repaired with U+FFFD at the
+  boundary, so no later operation has to cope with broken text.
+- `char` is a Unicode code point, not a byte: `'я'`, `'\u{044F}'`. Lists of `char` use four bytes per element.
+- `len(s)`, `s[i]`, `substring`, `indexOf` count characters (code points). `byteLen(s)` counts bytes. `<` and `>`
+  compare by code point, which for UTF-8 is the same as comparing bytes.
+- Every string carries its byte length, its character length and an "ASCII only" flag, so `len` is O(1) always and
+  `s[i]` is O(1) for ASCII text. For other text it walks from the last used position, so a loop over `s[0]`, `s[1]`, ...
+  is still linear overall; `for (char c in s)` is the preferred form.
+- A character here is a code point. A letter written as two code points (`е` plus a combining accent) counts as two;
+  this is documented, and grapheme-aware helpers are a library matter (v0.12.0), not a language one.
+- Source files are UTF-8 (a leading BOM is skipped). Identifiers may use any Unicode letter.
+- On Windows the compiler reads its arguments and paths as UTF-16 and converts them to UTF-8 internally, starts clang
+  and the linker without going through `cmd`, and the runtime reads and writes the console as UTF-16 converted to UTF-8.
 
 ## Arrays and lists (decided)
 
