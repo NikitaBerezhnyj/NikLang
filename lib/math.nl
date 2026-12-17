@@ -29,3 +29,36 @@ export func max(float a, float b) -> float
     if (a > b) { return a; }
     return b;
 }
+
+export func absInt(int x) -> int
+{
+    if (x < 0) { return -x; }
+    return x;
+}
+
+export func minInt(int a, int b) -> int
+{
+    if (a < b) { return a; }
+    return b;
+}
+
+export func maxInt(int a, int b) -> int
+{
+    if (a > b) { return a; }
+    return b;
+}
+
+export func sign(int x) -> int
+{
+    if (x < 0) { return -1; }
+    if (x > 0) { return 1; }
+    return 0;
+}
+
+export func powInt(int base, int exponent) -> int
+{
+    if (exponent < 0) { throw "powInt needs a non-negative exponent"; }
+    int result = 1;
+    for (int i = 0; i < exponent; i++) { result *= base; }
+    return result;
+}

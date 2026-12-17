@@ -1,0 +1,4 @@
+7 -2 4 -101
+1024 -27 1
+integer overflow
+powInt needs a non-negative exponent
