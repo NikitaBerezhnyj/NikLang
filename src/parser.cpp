@@ -423,6 +423,13 @@ class Parser
         ClassDecl node;
         node.isInterface = keyword.kind == TokenKind::KwInterface;
         node.name = expect(TokenKind::Identifier, node.isInterface ? "an interface name" : "a class name").text;
+        if (node.isInterface && match(TokenKind::KwExtends))
+        {
+            do
+            {
+                node.interfaces.push_back(expect(TokenKind::Identifier, "an interface name").text);
+            } while (match(TokenKind::Comma));
+        }
         if (!node.isInterface && match(TokenKind::KwExtends))
             node.base = expect(TokenKind::Identifier, "a base class name").text;
         if (!node.isInterface && match(TokenKind::KwImplements))

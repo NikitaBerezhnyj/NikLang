@@ -590,11 +590,25 @@ class Analyzer
             if (it == classes_.end())
                 return false;
             for (const std::string &implemented : it->second.interfaces)
-                if (implemented == sup)
+            {
+                std::vector<std::string> all = interfaceClosure(implemented);
+                if (std::find(all.begin(), all.end(), sup) != all.end())
                     return true;
+            }
             name = it->second.base;
         }
         return false;
+    }
+
+    // The interface and every interface it extends, directly or not; it ends even when a cycle was written.
+    std::vector<std::string> interfaceClosure(const std::string &name) const
+    {
+        std::vector<std::string> all{name};
+        for (size_t i = 0; i < all.size(); ++i)
+            for (const std::string &parent : classes_.at(all[i]).interfaces)
+                if (std::find(all.begin(), all.end(), parent) == all.end())
+                    all.push_back(parent);
+        return all;
     }
 
     struct FieldRef
@@ -640,6 +654,10 @@ class Analyzer
         for (std::string owner = className; !owner.empty(); owner = classes_.at(owner).base)
             if (classes_.at(owner).methodReturns.count(name))
                 return {&classes_.at(owner), owner};
+        if (classes_.at(className).isInterface)
+            for (const std::string &parent : interfaceClosure(className))
+                if (classes_.at(parent).methodReturns.count(name))
+                    return {&classes_.at(parent), parent};
         return {};
     }
 
@@ -746,7 +764,8 @@ class Analyzer
                 ++it;
             else
             {
-                error(at, "'" + shortName(*it) + "' is a class, write 'extends' instead of 'implements'");
+                error(at, cls.isInterface ? "'" + shortName(*it) + "' is a class, an interface can only extend interfaces"
+                                          : "'" + shortName(*it) + "' is a class, write 'extends' instead of 'implements'");
                 it = info.interfaces.erase(it);
             }
         }
@@ -755,6 +774,23 @@ class Analyzer
         {
             if (!cls.constructors.empty())
                 error(at, "an interface cannot have a constructor");
+            for (const std::string &parent : info.interfaces)
+            {
+                std::vector<std::string> all = interfaceClosure(parent);
+                if (std::find(all.begin(), all.end(), self) != all.end())
+                {
+                    error(at, "interface '" + cls.name + "' extends itself, directly or through its parents");
+                    info.interfaces.clear();
+                    cls.interfaces.clear();
+                    return;
+                }
+            }
+            for (const std::string &name : interfaceClosure(self))
+                if (name != self)
+                    for (const std::string &method : classes_.at(name).methodOrder)
+                        if (info.methodReturns.count(method) && !sameSignature(info, classes_.at(name), method))
+                            error(at, "'" + method + "' in '" + cls.name + "' does not match the one in '" +
+                                          shortName(name) + "'");
             return;
         }
         const ClassInfo *base = info.base.empty() ? nullptr : &classes_.at(info.base);
@@ -790,7 +826,12 @@ class Analyzer
                 error(at, "'" + method.name + "' cannot be less visible than it is in '" + shortName(inherited.owner) +
                               "'");
         }
+        std::vector<std::string> required;
         for (const std::string &name : info.interfaces)
+            for (const std::string &parent : interfaceClosure(name))
+                if (std::find(required.begin(), required.end(), parent) == required.end())
+                    required.push_back(parent);
+        for (const std::string &name : required)
         {
             const ClassInfo &iface = classes_.at(name);
             for (const std::string &method : iface.methodOrder)

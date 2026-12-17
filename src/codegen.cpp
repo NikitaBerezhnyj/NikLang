@@ -1041,6 +1041,10 @@ class Generator
             for (const FuncDecl &method : classes_.at(owner).decl->methods)
                 if (method.name == name)
                     return {owner, &method};
+        for (const std::string &parent : classes_.at(className).decl->interfaces)
+            if (classes_.at(className).decl->isInterface)
+                if (MethodRef inherited = findMethod(parent, name); inherited.decl)
+                    return inherited;
         return {};
     }
 
@@ -1051,9 +1055,19 @@ class Generator
             if (name == sup)
                 return true;
             for (const std::string &implemented : classes_.at(name).decl->interfaces)
-                if (implemented == sup)
+                if (extendsInterface(implemented, sup))
                     return true;
         }
+        return false;
+    }
+
+    bool extendsInterface(const std::string &iface, const std::string &sup) const
+    {
+        if (iface == sup)
+            return true;
+        for (const std::string &parent : classes_.at(iface).decl->interfaces)
+            if (extendsInterface(parent, sup))
+                return true;
         return false;
     }
 

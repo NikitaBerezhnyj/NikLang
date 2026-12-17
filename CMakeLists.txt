@@ -100,6 +100,8 @@ add_golden_test(ast_module_errors test/parser/module_errors.nl -p test/golden/mo
 add_golden_test(check_extern test/sema/errors_extern.nl -c test/golden/sema_extern.check)
 add_golden_test(run_std_math test/run/std_math.nl -r test/run/std_math.expected)
 add_golden_test(run_std_math_int test/run/std_math_int.nl -r test/run/std_math_int.expected)
+add_golden_test(run_interfaces_extend test/run/interfaces_extend.nl -r test/run/interfaces_extend.expected)
+add_golden_test(check_interfaces test/sema/errors_interfaces.nl -c test/golden/sema_interfaces.check)
 add_golden_test(run_modules test/modules/basic/main.nl -r test/modules/basic/main.expected)
 add_golden_test(check_modules_load test/modules/errors/main.nl -c test/golden/modules_errors.check)
 add_golden_test(check_modules_cycle test/modules/cycle/main.nl -c test/golden/modules_cycle.check)

@@ -1,0 +1,4 @@
+test/sema/errors_interfaces.nl:1:1: error: interface 'A' extends itself, directly or through its parents
+test/sema/errors_interfaces.nl:4:1: error: 'C' is a class, an interface can only extend interfaces
+test/sema/errors_interfaces.nl:6:1: error: 'm' in 'Q' does not match the one in 'P'
+test/sema/errors_interfaces.nl:7:1: error: 'm' in 'Impl' does not match the one in 'P'
