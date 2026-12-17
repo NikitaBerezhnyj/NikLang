@@ -940,6 +940,12 @@ class Analyzer
             if (init == Type::Null)
                 error(*n.init, "'var' cannot tell the type from 'null'; write the type");
             n.type = init == Type::Null ? Type::Error : init;
+            if (n.name.rfind(".items", 0) == 0 && init != Type::Error && init != Type::String &&
+                init.kind != TypeKind::Array && init.kind != TypeKind::List)
+            {
+                error(*n.init, "'for' ... 'in' needs a string, an array or a list but got " + quote(init));
+                n.type = Type::Error;
+            }
             declareVar(n.name, n.type, s, n.isConst);
             return;
         }
