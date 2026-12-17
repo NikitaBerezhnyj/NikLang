@@ -672,9 +672,10 @@ static void list_to_buffer(const NlList *list, Buffer *buffer)
             buffer_add(buffer, ", ");
         const char *item = list->data + i * list->elem_size;
         int64_t kind = list->kind;
+        const char *target; // outlives the block below: item may point at it
         if (kind >= 10)
         {
-            const char *target = *(const char *const *)item;
+            target = *(const char *const *)item;
             if (!target)
             {
                 buffer_add(buffer, "null");
