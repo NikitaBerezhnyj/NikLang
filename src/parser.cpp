@@ -163,7 +163,7 @@ class Parser
             case TokenKind::KwFunc:
             case TokenKind::KwIf:
             case TokenKind::KwWhile:
-            case TokenKind::KwMatch:
+            case TokenKind::KwSwitch:
             case TokenKind::KwFor:
             case TokenKind::KwReturn:
             case TokenKind::KwBreak:
@@ -349,32 +349,33 @@ class Parser
         }
     }
 
-    StmtPtr parseMatch()
+    StmtPtr parseSwitch()
     {
         const Token &keyword = advance();
         expect(TokenKind::LParen, "'('");
-        Match node;
+        Switch node;
         node.subject = parseExpression();
         expect(TokenKind::RParen, "')'");
         expect(TokenKind::LBrace, "'{'");
         while (!check(TokenKind::RBrace) && !check(TokenKind::Eof))
         {
-            MatchArm arm;
-            if (match(TokenKind::KwElse))
+            SwitchArm arm;
+            if (match(TokenKind::KwDefault))
                 arm.isElse = true;
             else
             {
+                expect(TokenKind::KwCase, "'case' or 'default'");
                 do
                 {
                     arm.patterns.push_back(parseExpression());
                 } while (match(TokenKind::Comma));
             }
-            expect(TokenKind::FatArrow, "'=>'");
+            expect(TokenKind::Colon, "':'");
             arm.body = parseBlock();
             bool afterElse = !node.arms.empty() && node.arms.back().isElse;
             node.arms.push_back(std::move(arm));
             if (afterElse)
-                fail(peek(), "'else' must be the last arm of a match");
+                fail(peek(), "'default' must be the last case of a switch");
         }
         expect(TokenKind::RBrace, "'}'");
         return makeStmt(keyword, std::move(node));
@@ -537,8 +538,8 @@ class Parser
             return parseIf();
         case TokenKind::KwWhile:
             return parseWhile();
-        case TokenKind::KwMatch:
-            return parseMatch();
+        case TokenKind::KwSwitch:
+            return parseSwitch();
         case TokenKind::KwFor:
             return parseFor();
         case TokenKind::KwReturn:

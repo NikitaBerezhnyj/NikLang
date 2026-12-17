@@ -122,11 +122,11 @@ bool returns(const Stmt &s)
     }
     if (auto *block = std::get_if<Block>(&s.node))
         return returns(*block);
-    if (auto *chosen = std::get_if<Match>(&s.node))
+    if (auto *chosen = std::get_if<Switch>(&s.node))
     {
         if (!chosen->exhaustive)
             return false;
-        for (const MatchArm &arm : chosen->arms)
+        for (const SwitchArm &arm : chosen->arms)
             if (!returns(arm.body))
                 return false;
         return true;
@@ -708,16 +708,16 @@ class Analyzer
             checkBlock(*n.otherwise);
     }
 
-    void check(Match &n, const Stmt &)
+    void check(Switch &n, const Stmt &)
     {
         Type subject = valueOf(*n.subject);
         bool usable = subject == Type::Int || subject == Type::Char || subject == Type::String ||
                       subject == Type::Bool || subject.kind == TypeKind::Enum;
         if (subject != Type::Error && !usable)
-            error(*n.subject, "cannot match on a value of type " + quote(subject));
+            error(*n.subject, "cannot switch on a value of type " + quote(subject));
         std::unordered_set<std::string> covered;
         bool hasElse = false;
-        for (MatchArm &arm : n.arms)
+        for (SwitchArm &arm : n.arms)
         {
             hasElse = hasElse || arm.isElse;
             for (ExprPtr &pattern : arm.patterns)
@@ -727,7 +727,8 @@ class Analyzer
                     continue;
                 if (type != subject)
                 {
-                    error(*pattern, "this pattern is " + quote(type) + " but the value matched is " + quote(subject));
+                    error(*pattern,
+                          "this pattern is " + quote(type) + " but the value switched on is " + quote(subject));
                     continue;
                 }
                 std::string key = patternKey(*pattern);
@@ -747,7 +748,8 @@ class Analyzer
             if (missing.empty())
                 n.exhaustive = true;
             else
-                error(*n.subject, "this match does not cover " + missing + ", add the missing names or an 'else' arm");
+                error(*n.subject,
+                      "this switch does not cover " + missing + ", add the missing names or a 'default' case");
         }
     }
 

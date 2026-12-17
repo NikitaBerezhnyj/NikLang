@@ -1,0 +1,10 @@
+test/sema/errors_switch.nl:4:9: error: this switch does not cover Blue, add the missing names or a 'default' case
+test/sema/errors_switch.nl:9:21: error: this pattern is already handled by an earlier arm
+test/sema/errors_switch.nl:10:10: error: this pattern is 'Other' but the value switched on is 'Color'
+test/sema/errors_switch.nl:11:10: error: this pattern is 'int' but the value switched on is 'Color'
+test/sema/errors_switch.nl:14:9: error: cannot switch on a value of type 'float'
+test/sema/errors_switch.nl:15:9: error: cannot switch on a value of type 'int[]'
+test/sema/errors_switch.nl:18:10: error: this pattern is already handled by an earlier arm
+test/sema/errors_switch.nl:19:10: error: this pattern is 'string' but the value switched on is 'int'
+test/sema/errors_switch.nl:22:1: error: function 'f' might not return a value
+test/sema/errors_switch.nl:34:9: error: undeclared variable 'undefinedName'

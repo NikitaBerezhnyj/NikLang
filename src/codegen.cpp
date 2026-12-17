@@ -585,15 +585,15 @@ class Generator
         startBlock(end);
     }
 
-    void stmt(const Match &n)
+    void stmt(const Switch &n)
     {
         std::string subject = genExpr(*n.subject);
         Type type = n.subject->type;
-        std::string endLabel = label("match.end");
-        for (const MatchArm &arm : n.arms)
+        std::string endLabel = label("switch.end");
+        for (const SwitchArm &arm : n.arms)
         {
-            std::string bodyLabel = label("match.arm");
-            std::string nextLabel = label("match.next");
+            std::string bodyLabel = label("switch.arm");
+            std::string nextLabel = label("switch.next");
             if (arm.isElse)
                 branchTo(bodyLabel);
             else

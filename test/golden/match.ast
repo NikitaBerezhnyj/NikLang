@@ -1,5 +1,0 @@
-enum E { A, B }
-match (. E A)
-  (. E A), (. E B) =>
-    expr (call print 1)
-  else =>

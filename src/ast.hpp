@@ -217,16 +217,16 @@ struct Break
 struct Continue
 {
 };
-struct MatchArm
+struct SwitchArm
 {
     std::vector<ExprPtr> patterns; // empty for the `else` arm
     bool isElse = false;
     Block body;
 };
-struct Match
+struct Switch
 {
     ExprPtr subject;
-    std::vector<MatchArm> arms;
+    std::vector<SwitchArm> arms;
     bool exhaustive = false; // set by sema: an `else` arm, or every name of an enum is covered
 };
 struct Throw
@@ -290,7 +290,7 @@ struct ImportDecl
 
 struct Stmt
 {
-    std::variant<VarDecl, ExprStmt, If, While, For, Return, Break, Continue, Throw, Try, Block, Match, FuncDecl,
+    std::variant<VarDecl, ExprStmt, If, While, For, Return, Break, Continue, Throw, Try, Block, Switch, FuncDecl,
                  ClassDecl, EnumDecl, ImportDecl>
         node;
     int line;
