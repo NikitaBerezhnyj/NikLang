@@ -1,4 +1,4 @@
-import {Point, distance} from "./geometry.nl"
+import {Point, distance as dist} from "./geometry.nl"
 import {sqrt} from "std/math"
 export const float PI = 3.14
 export class Box

@@ -295,6 +295,13 @@ class Parser
         do
         {
             node.names.push_back(expect(TokenKind::Identifier, "a name to import").text);
+            if (check(TokenKind::Identifier) && peek().text == "as")
+            {
+                advance();
+                node.locals.push_back(expect(TokenKind::Identifier, "a name after 'as'").text);
+            }
+            else
+                node.locals.push_back(node.names.back());
         } while (match(TokenKind::Comma));
         expect(TokenKind::RBrace, "'}'");
         if (!check(TokenKind::Identifier) || peek().text != "from")

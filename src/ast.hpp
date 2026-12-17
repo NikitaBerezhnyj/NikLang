@@ -294,6 +294,7 @@ struct EnumDecl
 struct ImportDecl
 {
     std::vector<std::string> names;
+    std::vector<std::string> locals; // the name each import goes by in this file, `a as b` gives b
     std::string from;
     int module = -1; // index in Project::modules, set by the loader
 };

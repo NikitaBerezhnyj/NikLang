@@ -316,7 +316,7 @@ class Printer
     {
         line(d) << "import {";
         for (size_t i = 0; i < n.names.size(); ++i)
-            out_ << (i ? ", " : "") << n.names[i];
+            out_ << (i ? ", " : "") << n.names[i] << (n.locals[i] != n.names[i] ? " as " + n.locals[i] : "");
         out_ << "} from \"" << n.from << "\"\n";
     }
     void print(const EnumDecl &n, int d)

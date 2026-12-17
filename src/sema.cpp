@@ -654,12 +654,13 @@ class Analyzer
         if (import.module < 0)
             return;
         const auto &offered = exports_[import.module];
-        for (const std::string &name : import.names)
+        for (size_t i = 0; i < import.names.size(); ++i)
         {
-            auto found = offered.find(name);
+            const std::string &exportedName = import.names[i], &name = import.locals[i];
+            auto found = offered.find(exportedName);
             if (found == offered.end())
             {
-                error(at, "'" + import.from + "' does not export '" + name + "'");
+                error(at, "'" + import.from + "' does not export '" + exportedName + "'");
                 continue;
             }
             if (visibleFuncs_.count(name) || visibleClasses_.count(name) || visibleEnums_.count(name) ||
