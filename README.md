@@ -91,16 +91,16 @@ Animal pet = new Dog("Rex");
 print(pet.intro());
 ```
 
-Enums, `match` and `for`-`in`:
+Enums, `switch` and `for`-`in`:
 
 ```
 enum Light { Red, Yellow, Green }
 
 func advice(Light light) -> string {
-    match (light) {
-        Light.Red => { return "stop"; }
-        Light.Yellow => { return "slow down"; }
-        Light.Green => { return "go"; }
+    switch (light) {
+        case Light.Red: { return "stop"; }
+        case Light.Yellow: { return "slow down"; }
+        case Light.Green: { return "go"; }
     }
 }
 

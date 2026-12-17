@@ -1,13 +1,13 @@
 # NikLang: the road to 1.0
 
-v0.2.0 to v0.3.0 are released; v0.4.0 (object-oriented programming) and v0.5.0 (enums, match, for-in, error objects) are
+v0.2.0 to v0.3.0 are released; v0.4.0 (object-oriented programming) and v0.5.0 (enums, switch, for-in, error objects) are
 ready. Everything still missing is assigned to a release below. The order follows two rules: what other work depends on
 comes first, and what is hardest or riskiest comes last. How memory will work is in [MEMORY.md](MEMORY.md).
 
 ## Done
 
 - Toolchain, lexer, parser, semantic analysis, LLVM IR codegen, runtime
-- `int`, `float`, `bool`, `string`, `char`; `var`, `const`; `if` / `elif` / `else`, `while`, `for`, `for-in`, `match`,
+- `int`, `float`, `bool`, `string`, `char`; `var`, `const`; `if` / `elif` / `else`, `while`, `for`, `for-in`, `switch`,
   `break`, `continue`; functions
 - Strings with `+`, templates, `len`, `substring`, `indexOf`, `repeat`, `s[i]`, `<` `>` (all byte based for now)
 - Arrays `int[3]`, lists `int[]`, nested, `len` / `push` / `pop`, bounds-checked indexing
@@ -28,45 +28,92 @@ Each release lists what it adds and why it sits where it does.
     `startsWith`, `endsWith`, `replace`), non-ASCII paths and arguments in the compiler on Windows, Unicode identifiers.
   - Memory: a header on every block, roots, mark and sweep, `gc()` and `memoryUsed()`, catchable out-of-memory,
     the stress mode and leak tests in CI, an AddressSanitizer job.
-  *Why together:* both change the layout of every heap block. A string gets a header (byte length, character length,
-  ASCII flag) and every block gets a collector header; doing them in one release means the allocation paths in the
-  runtime change once, and the stress mode then covers every later feature as it lands.
-  *Why first:* the Cyrillic bug is the most visible one, and everything after it (collections, closures, files)
-  allocates and is better written on top of a runtime that frees.
+    _Why together:_ both change the layout of every heap block. A string gets a header (byte length, character length,
+    ASCII flag) and every block gets a collector header; doing them in one release means the allocation paths in the
+    runtime change once, and the stress mode then covers every later feature as it lands.
+    _Why first:_ the Cyrillic bug is the most visible one, and everything after it (collections, closures, files)
+    allocates and is better written on top of a runtime that frees.
 - **v0.7.0, safe values.** Null safety (`T?`, `?.`, `??`, flow-sensitive checks), definite initialization (fields and
   globals; this also removes the "global read before its line" hole), checked integer overflow, catchable stack
   overflow, printing objects through a `toString()` method.
-  *Why now:* it settles the meaning of "a value" before generics and collections are built on top of it. A `map.get`
+  _Why now:_ it settles the meaning of "a value" before generics and collections are built on top of it. A `map.get`
   that may find nothing should return `V?`. It is a breaking change: a class variable or field that may be `null` has to
   be written `T?`, so it comes before the language grows more code that depends on the old rule.
-- **v0.8.0, language polish.** `match` as an expression, `static` members, abstract classes, interfaces that extend
+- **v0.8.0, language polish.** `struct` value types (see "Structs" below), `switch` as an expression, `static` members, abstract classes, interfaces that extend
   interfaces, several constructors, `final`, `import { a as b }`, `std/math` for `int`, a proper error for
   `for (x in notACollection)`.
-  *Why now:* small, independent, each makes later library code nicer to write. Static members are needed for factories
-  such as `Map.of(...)`.
+  _Why now:_ small and independent of the rest, and each makes later library code nicer to write. Static members are
+  needed for factories such as `Map.of(...)`. `struct` comes before collections so that `Map` and `List` can store
+  small values without a heap block per entry.
 - **v0.9.0, generics and collections.** Type parameters on functions, classes and interfaces (`class Box<T>`,
   `func first<T>(T[] xs) -> T`), compiled by monomorphization (one copy per used type), bounds written as interfaces
   (`T extends Comparable`). In the standard library: `Map<K, V>`, `Set<T>`, `sort`, `contains`, `indexOf` for lists.
-  *Why now:* maps were waiting on parameterized types, and null safety from v0.7.0 gives them a clean `get`.
+  _Why now:_ maps were waiting on parameterized types, and null safety from v0.7.0 gives them a clean `get`.
 - **v0.10.0, function values.** Function types (`func(int) -> int`), lambdas `(x) => x * 2`, closures that capture
   variables, and the list operations built on them: `map`, `filter`, `reduce`, `forEach`, `sort(by)`.
-  *Why after the collector:* a closure's captured variables must outlive the call that made it, which means heap
+  _Why after the collector:_ a closure's captured variables must outlive the call that made it, which means heap
   environments; without a collector every closure would leak.
 - **v0.11.0, standard library and I/O.** `std/io` (files, `close`, reading lines, writing), command-line arguments,
   environment, exit codes, `std/time`, `std/random`, `std/text`. Unicode normalization and grapheme-aware helpers if
   there is demand.
-  *Why late:* it is breadth, not depth, it needs strings, errors, collections and the collector, and is best written
+  _Why late:_ it is breadth, not depth, it needs strings, errors, collections and the collector, and is best written
   once the language stops changing.
 - **v0.12.0, tooling.** `niklang fmt`, `niklang test` with a test syntax, a language server (diagnostics, go to
   definition, hover), better diagnostics with source excerpts, macOS builds again when a runner is available.
-  *Why late:* the language server needs the compiler's front end to be stable.
+  _Why late:_ the language server needs the compiler's front end to be stable.
 - **v1.0.0, stable.** Optimization pipeline (`-O2`) with benchmarks, fuzzing of the lexer, parser and runtime, a security
   review, the language specification frozen and written down, documentation, and a promise not to break programs.
 
+## Decisions
+
+- **The model is C#, TypeScript and Python**, not Rust. A practice from another language is taken only when it is just as
+  convenient to write. Rust's ownership, borrowing and lifetimes are deliberately not taken: the collector replaces them.
+- **`null` stays.** It will be opt-in and checked (`T?`), because real programs, such as an HTTP server reading
+  optional headers or JSON `null`, need a value that may be absent. `T` never holds `null`; reading a `T?` needs
+  `?.`, `??` or a check the compiler can see (v0.7.0).
+- **No `Option<T>` and no `Result<T, E>`.** `T?` does what `Option` does, and errors go through `throw` and `catch`. A
+  second way of reporting failure would only split libraries in two. Where failure is expected (parsing a number),
+  return a `T?`.
+- **Variables are mutable by default.** `const` is written where wanted. Nothing becomes `const` implicitly.
+- **`switch` has `case` and `default`, no fall-through.** An enum switch without `default` must list every name.
+- **Enums that carry data are postponed**, not refused. They are the natural type for a JSON value and will be reconsidered
+  when the standard library gets JSON (v0.11.0).
+- **Classes are references, structs are values** (v0.8.0), as in C#.
+
+## Structs (decided, v0.8.0)
+
+A class variable holds a reference to an object on the heap: `Point q = p;` makes `q` and `p` the same object. A struct
+variable holds the value itself.
+
+```
+struct Point {
+    public float x;
+    public float y;
+
+    public func length() -> float { return sqrt(this.x * this.x + this.y * this.y); }
+}
+
+Point p = Point { x: 1, y: 2 };
+Point q = p;       // a copy
+q.x = 100;         // p.x is still 1
+```
+
+- Assignment, passing as an argument and returning make a copy. A change made inside a function is not seen by the caller.
+- A struct is stored where it is declared: in a local, in a field, or **inline in an array or list**, so `Point[1000]` is
+  one block of memory and not a thousand objects with a pointer to each. This is the speed benefit, and the collector has
+  less to do.
+- A struct is never `null`. When it may be absent it is written `Point?`.
+- A struct has fields, methods and constructors (`new Point(1, 2)` as for classes) and may implement interfaces. It
+  cannot extend another type or be extended.
+- `==` and `!=` compare field by field. The fields of a struct may be numbers, strings, enums, other structs or
+  references to classes.
+- A method that changes `this` changes the variable it was called on, as in C#.
+- Structs are meant for small data (points, colours, money, dates). Large objects with behaviour stay classes.
+
 ## Not planned before 1.0
 
-Threads and async (when they come they are share-nothing with message passing), a package manager and third-party
-packages, enums that carry data (tagged unions), operator overloading, reflection, macros, user-visible `unsafe`.
+Enums that carry data (see Decisions), threads and async (when they come they are share-nothing with message passing), a package manager and third-party
+packages, operator overloading, reflection, macros, user-visible `unsafe`.
 
 ## Text (proposed, to be confirmed before v0.6.0 starts)
 

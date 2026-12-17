@@ -28,7 +28,7 @@ statement     : var_decl ";"
               | if_stmt
               | while_stmt
               | for_stmt
-              | match_stmt
+              | switch_stmt
               | return_stmt
               | "break" ";"
               | "continue" ";"
@@ -41,7 +41,7 @@ var_decl      : ( type IDENT [ "=" expression ] ) | ( "var" IDENT "=" expression
 const_decl    : "const" type IDENT "=" expression ";"
 if_stmt       : "if" "(" expression ")" block { "elif" "(" expression ")" block } [ "else" block ]
 while_stmt    : "while" "(" expression ")" block
-match_stmt    : "match" "(" expression ")" "{" { ( expression { "," expression } | "else" ) "=>" block } "}"
+switch_stmt   : "switch" "(" expression ")" "{" { ( "case" expression { "," expression } | "default" ) ":" block } "}"
 for_stmt      : "for" "(" [ var_decl | expression ] ";" [ expression ] ";" [ expression ] ")" block
               | "for" "(" ( type | "var" ) IDENT "in" expression ")" block
 return_stmt   : "return" [ expression ] ";"
@@ -96,9 +96,10 @@ Constants, classes and modules
     Classes are references, like arrays; class variables and fields start as null.
   - An enum is a list of names; Color.Red is a value of type Color. Values can be compared with == and != and printed
     by name, nothing else (no numbers, no <, no arrays printed). An enum variable starts as its first name.
-  - match compares one value with the patterns of each arm from the top and runs the first arm that is equal; the
-    value is evaluated once. It works on int, char, string, bool and enums, and a pattern may be any expression of
-    that type. An enum match without 'else' must name every value. match is a statement, so it gives no value.
+  - switch compares one value with the expressions of each case from the top and runs the first case that is equal; the
+    value is evaluated once. It works on int, char, string, bool and enums, and a case may be any expression of that
+    type. There is no fall-through: only the chosen block runs. A switch on an enum without 'default' must name every
+    value. switch is a statement, so it gives no value.
   - Members are private by default: only the class's own methods may use them, and that includes class literals.
     public opens a member to everyone. protected is accepted already but equals private until extends exists.
   - A class with a constructor is created with new Point(1, 2) and never with a literal; a class without one is created
