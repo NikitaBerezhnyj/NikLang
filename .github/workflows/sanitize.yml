@@ -20,5 +20,6 @@ jobs:
       - name: Test with the runtime built with AddressSanitizer
         env:
           NL_CFLAGS: -fsanitize=address -fno-omit-frame-pointer -g
-          ASAN_OPTIONS: detect_leaks=0
+          # Locals on ASan's fake stack are invisible to the conservative stack scan, so that feature is off.
+          ASAN_OPTIONS: detect_leaks=0:detect_stack_use_after_return=0
         run: ctest --test-dir build --output-on-failure
