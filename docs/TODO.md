@@ -76,24 +76,24 @@ Releases 0.9.0 to 1.0.0. Behaviour of each feature is in docs/SPEC.md, hard deci
   - Done when: `func largest<T extends Comparable<T>>(T[] xs) -> T` works for all five kinds.
   - Check: `cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build -R run_builtin_interfaces --no-tests=error`
 
-## feat: the prelude and list methods
+## feat: the core library and list methods
 
-- [ ] feat: add the prelude with the list methods contains and indexOf
-  - Do: Follow ADR 0004. New `lib/prelude.nl`, embedded like the other `lib/` files but always loaded before the user's program; its exported names are visible in every file without an import, a declaration with the same name in a user file shadows them, and `import ... from "std/prelude"` is an error. Make `xs.contains(x) -> bool` and `xs.indexOf(x) -> int` (`-1` when absent, compared with `==`) work on arrays and lists of any element type, written as ordinary generic code in the prelude with the compiler resolving the method call; choose the mechanism, but add no new syntax the user can write. Only generics that are used are compiled. Tests `run_prelude` (the methods, a user class named like a prelude name, no import), `check_list_methods` (wrong argument type, unknown method), also in the `stress_*` list.
+- [ ] feat: add the core library with the list methods contains and indexOf
+  - Do: Follow ADR 0004. New folder `lib/core/` with one NikLang file per area (this task adds `list.nl`; later tasks add `collections.nl`, `char.nl`, `test.nl`), embedded in the compiler like `lib/*.nl` but not as `std/` modules: they are always loaded before the user's program, their exported names are visible in every file without an import, a declaration with the same name in a user file shadows them, and they cannot be imported (`import ... from "std/list"` finds nothing). Make `xs.contains(x) -> bool` and `xs.indexOf(x) -> int` (`-1` when absent, compared with `==`) work on arrays and lists of any element type, written as ordinary generic code in the core library with the compiler resolving the method call; choose the mechanism, but add no new syntax the user can write. Only generics that are used are compiled. Measure how much time loading the core library adds to compiling an empty program and write the number in docs/PROGRESS.md; keep it small, and if it grows noticeably when more files are added, load a file only when one of its names is used. Tests `run_core_library` (the methods, a user class named like a core name, no import), `check_list_methods` (wrong argument type, unknown method), also in the `stress_*` list.
   - Done when: `[1, 2, 3].contains(2)` works with no import and a program that declares its own `contains` function is unaffected.
-  - Check: `cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build -R run_prelude --no-tests=error`
+  - Check: `cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build -R run_core_library --no-tests=error`
 - [ ] feat: add the list method sort
-  - Do: `xs.sort()` in the prelude for elements that satisfy `Comparable<T>`: in place, stable, O(n log n) merge sort; calling it on a list whose elements do not satisfy `Comparable` is a compile error that names the element type. Test `run_list_sort` (ints, strings, structs implementing `Comparable`, 10000 elements, sorted and empty lists), also in the `stress_*` list.
+  - Do: `xs.sort()` in `lib/core/list.nl` for elements that satisfy `Comparable<T>`: in place, stable, O(n log n) merge sort; calling it on a list whose elements do not satisfy `Comparable` is a compile error that names the element type. Test `run_list_sort` (ints, strings, structs implementing `Comparable`, 10000 elements, sorted and empty lists), also in the `stress_*` list.
   - Done when: the test passes and the error case is covered by `check_list_methods`.
   - Check: `cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build -R run_list_sort --no-tests=error`
 
 ## feat: Map and Set
 
-- [ ] feat: add Map to the prelude
-  - Do: In `lib/prelude.nl` add `struct Entry<K, V>` (fields `key`, `value`) and `class Map<K extends Hashable<K>, V>` with `put`, `get` (returns `V?`), `has`, `remove` (returns bool), `len`, `clear`, `keys()`, `values()`, `entries()`. A hash table that doubles at load factor 0.75, collisions by chaining or open addressing as you see fit, iteration in insertion order (removals keep the order of the rest). No import needed. Test `run_map` (int and string keys, a struct key that implements `Hashable`, 100000 insertions and removals, `get` of a missing key, iteration order after removals), also in the `stress_*` list.
+- [ ] feat: add Map to the core library
+  - Do: In `lib/core/collections.nl` add `struct Entry<K, V>` (fields `key`, `value`) and `class Map<K extends Hashable<K>, V>` with `put`, `get` (returns `V?`), `has`, `remove` (returns bool), `len`, `clear`, `keys()`, `values()`, `entries()`. A hash table that doubles at load factor 0.75, collisions by chaining or open addressing as you see fit, iteration in insertion order (removals keep the order of the rest). No import needed. Test `run_map` (int and string keys, a struct key that implements `Hashable`, 100000 insertions and removals, `get` of a missing key, iteration order after removals), also in the `stress_*` list.
   - Done when: the test passes and 100000 insertions take well under a second at the default optimization level.
   - Check: `cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build -R run_map --no-tests=error`
-- [ ] feat: add Set to the prelude
+- [ ] feat: add Set to the core library
   - Do: `class Set<T extends Hashable<T>>` with `add` (returns true if new), `has`, `remove`, `len`, `clear`, `items()`, insertion order, built on `Map` or sharing its table. Test `run_set`, also in the `stress_*` list.
   - Done when: the test passes with ints, strings and enum values.
   - Check: `cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build -R run_set --no-tests=error`
@@ -137,7 +137,7 @@ Releases 0.9.0 to 1.0.0. Behaviour of each feature is in docs/SPEC.md, hard deci
 ## feat: list operations with function values
 
 - [ ] feat: add map, filter, reduce, forEach and sortBy to lists
-  - Do: List methods in `lib/prelude.nl`, available with no import: `xs.map(f)` (`func(T) -> R`, returns `R[]`), `xs.filter(f)` (`func(T) -> bool`), `xs.reduce(initial, f)` (`func(A, T) -> A`, returns `A`), `xs.forEach(f)` (`func(T)`) and `xs.sortBy(compare)` (`func(T, T) -> int`, in place, stable, the same algorithm as `sort`). Lambda parameter types are inferred left to right as in SPEC. Test `run_list_function_methods` including a chain over a list of structs, a closure with state, and an error thrown inside a callback, also in the `stress_*` list.
+  - Do: List methods in `lib/core/list.nl`, available with no import: `xs.map(f)` (`func(T) -> R`, returns `R[]`), `xs.filter(f)` (`func(T) -> bool`), `xs.reduce(initial, f)` (`func(A, T) -> A`, returns `A`), `xs.forEach(f)` (`func(T)`) and `xs.sortBy(compare)` (`func(T, T) -> int`, in place, stable, the same algorithm as `sort`). Lambda parameter types are inferred left to right as in SPEC. Test `run_list_function_methods` including a chain over a list of structs, a closure with state, and an error thrown inside a callback, also in the `stress_*` list.
   - Done when: `people.sortBy((a, b) => a.age.compareTo(b.age))` sorts a list of structs.
   - Check: `cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build -R run_list_function_methods --no-tests=error`
 
@@ -201,7 +201,7 @@ Releases 0.9.0 to 1.0.0. Behaviour of each feature is in docs/SPEC.md, hard deci
 ## feat: character methods
 
 - [ ] feat: add character classification and code point conversion
-  - Do: Built-in methods on `char`: `isLetter()`, `isDigit()`, `isWhitespace()`, `isUpper()`, `isLower()`, `codePoint() -> int`, and the built-in function `charFromCodePoint(n) -> char` (catchable error for a value that is not a Unicode scalar value). No `std/text` module. Use range tables in rt.c covering the same blocks as the case mapping plus ASCII and Unicode decimal digits and whitespace. Test `run_char_methods` with Latin, Cyrillic, Greek, digits and an emoji.
+  - Do: Built-in methods on `char`: `isLetter()`, `isDigit()`, `isWhitespace()`, `isUpper()`, `isLower()`, `codePoint() -> int`, and the built-in function `charFromCodePoint(n) -> char` (catchable error for a value that is not a Unicode scalar value). No `std/text` module. Use range tables in rt.c (and a `lib/core/char.nl` only if some of it is ordinary NikLang code) covering the same blocks as the case mapping plus ASCII and Unicode decimal digits and whitespace. Test `run_char_methods` with Latin, Cyrillic, Greek, digits and an emoji.
   - Done when: the test passes.
   - Check: `cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build -R run_char_methods --no-tests=error`
 
@@ -244,14 +244,14 @@ Releases 0.9.0 to 1.0.0. Behaviour of each feature is in docs/SPEC.md, hard deci
   - Done when: each rule has a passing and a failing example with a line and column message.
   - Check: `cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build -R check_test_blocks --no-tests=error`
 - [ ] feat: add the assertion built-ins
-  - Do: In `lib/prelude.nl`: `class AssertionError` with a `message` that prints through `toString`, and `assert(bool condition)`, `assertEqual<T>(T expected, T actual)`, `assertNotEqual<T>(T a, T b)`, `fail(string message)`, each throwing an `AssertionError`. The message of `assertEqual` shows both values when `T` satisfies `Stringable`, otherwise it says they differ. They are ordinary functions usable anywhere; no `std/test`. Test `run_assertions` calls them inside `try` blocks.
+  - Do: In `lib/core/test.nl`: `class AssertionError` with a `message` that prints through `toString`, and `assert(bool condition)`, `assertEqual<T>(T expected, T actual)`, `assertNotEqual<T>(T a, T b)`, `fail(string message)`, each throwing an `AssertionError`. The message of `assertEqual` shows both values when `T` satisfies `Stringable`, otherwise it says they differ. They are ordinary functions usable anywhere; no `std/test`. Test `run_assertions` calls them inside `try` blocks.
   - Done when: each assertion passes and fails as expected.
   - Check: `cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build -R run_assertions --no-tests=error`
 - [ ] feat: add the niklang test command
-  - Do: `niklang test <file-or-folder>...` finds `*.test.nl` files (folders recursively; with no arguments, the current folder), compiles each file together with a generated entry point that runs its test blocks in order, each in its own `try`, and prints `PASS name` or `FAIL name: message` (a runtime error counts as a failure) and a final line `N passed, M failed`. Exit code 0 when all pass, 1 otherwise. `--filter text` runs only tests whose name contains the text. Tests `cli_test_runner` (a folder with passing and failing test files) and `run_test_blocks_ignored` (a test file is not compiled into other programs). Add the command to `--help` and README.md.
+  - Do: `niklang test <file-or-folder>...` runs the given files and finds `*.test.nl` files in the given folders recursively (with no arguments, the current folder), so `niklang test tests/list.test.nl` runs just that file and `niklang test tests` runs the folder. A path that does not exist or a given file that is not a `*.test.nl` file is a usage error (exit code 2). Finding no test files, or test files without test blocks, is not an error: print `0 passed, 0 failed` and exit 0. Compiles each file together with a generated entry point that runs its test blocks in order, each in its own `try`, and prints `PASS name` or `FAIL name: message` (a runtime error counts as a failure) and a final line `N passed, M failed`. Exit code 0 when all pass, 1 otherwise. `--filter text` runs only tests whose name contains the text. Tests `cli_test_runner` (a folder with passing and failing test files, one file given alone, `--filter`) and `cli_test_runner_empty` (an empty folder and a test file with no blocks both exit 0) and `run_test_blocks_ignored` (a test file is not compiled into other programs). Add the command to `--help` and README.md.
   - Done when: the tests pass and a failing test shows its message.
   - Check: `cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build -R cli_test_runner --no-tests=error`
-- [ ] test: write unit tests for the prelude as test files
+- [ ] test: write unit tests for the core library as test files
   - Do: Add `test/unit/*.test.nl` with tests for the list methods, `Map`, `Set`, the string helpers, the char methods and the wrapping methods, written with `test` blocks and the assertions. Register `run_unit_tests` that runs `niklang test test/unit` and requires exit code 0 and `0 failed` in the output. Fix every defect they expose.
   - Done when: the suite passes with the unit tests included.
   - Check: `cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build -R run_unit_tests --no-tests=error`
@@ -332,7 +332,7 @@ Releases 0.9.0 to 1.0.0. Behaviour of each feature is in docs/SPEC.md, hard deci
   - Do: Pages for classes, structs, interfaces, enums, access modifiers, inheritance, abstract and `final`, `static`, nullable types, generics and bounds, function types, lambdas and closures, and memory and safety (what the collector does, what is checked at run time, the `extern func` boundary; summarize docs/adr/0001-garbage-collector.md for readers and not for implementers). Every claim has a checked sample.
   - Done when: the site builds and the samples pass.
 - [ ] docs: write the standard library reference
-  - Do: One page per module in lib/ (`std/math`, `std/io`, `std/os`, `std/time`, `std/random`) plus pages for everything built in: the built-in functions, string helpers, char methods, int methods, list methods, `Map`, `Set`, the assertions and the built-in interfaces (read `lib/prelude.nl` and the compiler's built-ins); list every exported name with its signature, behaviour, errors it throws, and a checked example. Read the sources in lib/ so nothing is missed or invented.
+  - Do: One page per module in lib/ (`std/math`, `std/io`, `std/os`, `std/time`, `std/random`) plus pages for everything built in: the built-in functions, string helpers, char methods, int methods, list methods, `Map`, `Set`, the assertions and the built-in interfaces (read `lib/core/` and the compiler's built-ins); list every exported name with its signature, behaviour, errors it throws, and a checked example. Read the sources in lib/ so nothing is missed or invented.
   - Done when: the site builds, the samples pass, and every exported name of every module appears.
 - [ ] docs: write the tools pages, the grammar and the compatibility promise
   - Do: Pages for `niklang format` (every `.editorconfig` key with its default), `niklang test` (the test syntax, assertions, filtering, exit codes), diagnostics, the optimization levels and benchmarks, the full grammar (move docs/grammar.txt into `website/src/content/docs/reference/grammar.md`, delete the old file, update every link to it), and the compatibility promise from SPEC "v1.0.0" with a changelog page that lists every release from 0.2.0 using the git history and docs/ROADMAP.md.

@@ -65,12 +65,12 @@ _Avoid_: package, unit
 **Standard library**:
 The modules imported as `std/<name>` for what is not part of the language: the operating system, files, time, random numbers, math. Written in NikLang and embedded in the compiler.
 
-**Prelude**:
-The part of the language written in NikLang in `lib/prelude.nl` and always loaded: `Map`, `Set`, the list methods, assertions. A declaration with the same name in the user's file shadows it. See ADR 0004.
-_Avoid_: core library, builtins module
+**Core library**:
+The part of the language written in NikLang in `lib/core/` and always loaded: `Map`, `Set`, the list methods, assertions. A declaration with the same name in the user's file shadows it. See ADR 0004.
+_Avoid_: prelude, builtins module
 
 **Built-in**:
-Anything usable without an import: the **Prelude**, `print` and the other functions and methods of the runtime and compiler.
+Anything usable without an import: the **Core library**, `print` and the other functions and methods of the runtime and compiler.
 
 **Extern function**:
 A function declared with `extern func` that is implemented in C by the runtime. It is the one place where memory safety ends.

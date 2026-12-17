@@ -13,7 +13,7 @@ A statically typed, compiled language: a C++20 compiler that emits LLVM IR text,
 ## Layout
 - `src/` — the compiler: `lexer`, `parser`, `ast`, `sema`, `codegen`, `loader` (imports), `toolchain` (clang and the C compiler), `main` (command line)
 - `runtime/rt.c` — the C runtime: allocation, collector, strings, errors, I/O
-- `lib/*.nl` — the standard library in NikLang, embedded as `std/<name>`; `lib/prelude.nl` is the always-loaded prelude
+- `lib/*.nl` — the standard library in NikLang, embedded as `std/<name>`; `lib/core/*.nl` is the always-loaded core library, one file per area
 - `test/` — `.nl` inputs; `test/golden/` expected tokens, trees and check output; `test/run/*.expected` expected program output; `test/modules/<case>/` multi-file cases
 - `docs/grammar.txt` — the grammar and language notes
 - `website/` — the documentation site (created in v1.0.0)
@@ -27,7 +27,7 @@ A statically typed, compiled language: a C++20 compiler that emits LLVM IR text,
 - A new keyword breaks programs that use it as a name. Prefer a contextual keyword (meaning something only in one position) and say so in docs/grammar.txt.
 - Syntax changes update docs/grammar.txt in the same task. Do not add top-level documents; docs live in `docs/` or `website/`.
 - Every heap allocation in generated code and the runtime goes through `nl_alloc`. Anything the collector must see is reachable from globals, the stack or the pending error. See docs/adr/0001-garbage-collector.md.
-- Language or library (ADR 0004): what Rust, Go, C#, Python and JavaScript build in is built in here too, written in `lib/prelude.nl` when it is ordinary code, and not a `std/` module. `std/` is for the operating system, files, time, random numbers and math. User declarations shadow prelude names.
+- Language or library (ADR 0004): what Rust, Go, C#, Python and JavaScript build in is built in here too, written in `lib/core/` when it is ordinary code, and not a `std/` module. `std/` is for the operating system, files, time, random numbers and math. User declarations shadow core library names.
 - Tests of NikLang code written in NikLang go in `*.test.nl` files and run with `niklang test`; compiler tests stay golden tests.
 - `extern func` takes and returns only `int`, `float` and `string`.
 - Format C++ with `.clang-format`. Write English everywhere in the repository.
