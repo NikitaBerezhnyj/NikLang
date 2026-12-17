@@ -20,6 +20,7 @@ enum class TypeKind
     Array, // fixed length, int[3]
     List,  // growable, int[]
     Class, // a user-defined class, held by reference
+    Struct, // a user-defined struct, a value stored where it is declared and copied on assignment
     Enum,  // a user-defined enum, stored as the number of the chosen name
     Null   // the type of the `null` literal
 };
@@ -36,6 +37,7 @@ struct Type
     static Type array(Type elem, long long length);
     static Type list(Type elem);
     static Type classType(std::string name);
+    static Type structType(std::string name);
     static Type enumType(std::string name);
 
     bool operator==(const Type &other) const;
@@ -309,6 +311,7 @@ struct ClassDecl
     std::string base;                    // `extends`, program-wide after sema
     std::vector<std::string> interfaces; // `implements`, program-wide after sema
     bool isInterface = false;
+    bool isStruct = false;
     bool isAbstract = false; // cannot be created, may have abstract methods
     bool isFinal = false;    // cannot be extended
     bool exported = false;

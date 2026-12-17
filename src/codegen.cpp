@@ -55,12 +55,18 @@ declare i32 @nl_str_at(ptr, i64)
 
 )";
 
-const char *llvmType(Type type)
+// Slots of 8 bytes in a struct, its type tag included, by program-wide name. A struct value is an array of that many
+// i64, laid out exactly like an object so that a copy on the heap can stand in for it.
+std::unordered_map<std::string, int> structSlots;
+
+std::string llvmType(Type type)
 {
     if (type.nullable)
         return "ptr"; // a reference may be null; a nullable number is a pointer to a one-slot box
     switch (type.kind)
     {
+    case TypeKind::Struct:
+        return "[" + std::to_string(structSlots.at(type.name)) + " x i64]";
     case TypeKind::Int:
     case TypeKind::Enum:
         return "i64";
@@ -100,7 +106,18 @@ bool isAggregate(const Type &type)
 bool isValueKind(const Type &type)
 {
     return type.kind == TypeKind::Int || type.kind == TypeKind::Float || type.kind == TypeKind::Bool ||
-           type.kind == TypeKind::Char || type.kind == TypeKind::Enum;
+           type.kind == TypeKind::Char || type.kind == TypeKind::Enum || type.kind == TypeKind::Struct;
+}
+
+bool isStructValue(const Type &type)
+{
+    return type.kind == TypeKind::Struct && !type.nullable;
+}
+
+// How many 8-byte slots a value of this type takes inside an object, a struct or a list.
+int slotsOf(const Type &type)
+{
+    return isStructValue(type) ? structSlots.at(type.name) : 1;
 }
 
 bool isBoxed(const Type &type)
@@ -133,6 +150,8 @@ int elemKind(const Type &type)
 
 int elemSize(const Type &type)
 {
+    if (isStructValue(type))
+        return 8 * slotsOf(type);
     if (type.nullable)
         return 8;
     return type.kind == TypeKind::Bool ? 1 : type.kind == TypeKind::Char ? 4 : 8;
@@ -153,6 +172,8 @@ std::string zeroValue(Type type, const std::string &emptyString)
     case TypeKind::Class:
     case TypeKind::Null:
         return "null";
+    case TypeKind::Struct:
+        return "zeroinitializer";
     default:
         return "0";
     }
@@ -253,6 +274,7 @@ struct Var
 {
     std::string ptr;
     Type type;
+    bool holdsAddress = false; // `this` in a struct method: ptr is a slot holding the address of the struct
 };
 
 // Where break and continue jump to inside the innermost loop.
@@ -305,6 +327,20 @@ class Generator
                 else if (auto *func = std::get_if<FuncDecl>(&item->node))
                     functions_by_symbol_[mod.prefix + func->name] = func;
             }
+        structSlots.clear();
+        for (const auto &entry : classes_)
+            if (entry.second.decl->isStruct)
+                computeSlots(entry.first);
+    }
+
+    int computeSlots(const std::string &name)
+    {
+        if (auto known = structSlots.find(name); known != structSlots.end())
+            return known->second;
+        int total = 1;
+        for (const Param &field : classes_.at(name).decl->fields)
+            total += isStructValue(field.type) ? computeSlots(field.type.name) : 1;
+        return structSlots[name] = total;
     }
 
     std::string run()
@@ -375,6 +411,7 @@ class Generator
     std::string globalInit_; // allocates global arrays and lists before the first top-level statement runs
     std::string functions_;
     std::unordered_map<std::string, int> zeroConstructors_;
+    std::unordered_set<std::string> zeroStructs_;
     int globalInits_ = 0;
 
     std::string temp() { return "%t" + std::to_string(fn_->temps++); }
@@ -546,7 +583,55 @@ class Generator
         return zeroValue(type, type == Type::String ? stringConstant("") : "");
     }
 
-    std::string zero(Type type) { return isAggregate(type) ? emit(zeroConstructor(type)) : staticZero(type); }
+    // True when the zero value of the type is not all zero bits: strings must be empty and lists must exist.
+    bool needsFill(const Type &type) const
+    {
+        if (type.nullable)
+            return false;
+        if (type.kind == TypeKind::String || isAggregate(type))
+            return true;
+        if (type.kind == TypeKind::Struct)
+            for (const Param &field : classes_.at(type.name).decl->fields)
+                if (needsFill(field.type))
+                    return true;
+        return false;
+    }
+
+    std::string zero(Type type)
+    {
+        if (isAggregate(type))
+            return emit(zeroConstructor(type));
+        if (isStructValue(type) && needsFill(type))
+            return emit(zeroStructCall(type));
+        return staticZero(type);
+    }
+
+    // A function that builds the zero value of a struct whose strings and lists need filling.
+    std::string zeroStructCall(const Type &type)
+    {
+        std::string symbol = "@nl.zero.struct." + type.name;
+        if (zeroStructs_.insert(type.name).second)
+        {
+            Fn local;
+            Fn *saved = fn_;
+            fn_ = &local;
+            std::string slot = emit("alloca " + llvmType(type));
+            line("store " + llvmType(type) + " zeroinitializer, ptr " + slot);
+            for (const Param *field : allFields(type.name))
+                if (needsFill(field->type))
+                {
+                    std::string at = emit("getelementptr i8, ptr " + slot + ", i64 " +
+                                          std::to_string(fieldOffset(type.name, field->name)));
+                    line("store " + llvmType(field->type) + " " + zero(field->type) + ", ptr " + at);
+                }
+            std::string value = emit("load " + llvmType(type) + ", ptr " + slot);
+            terminate("ret " + llvmType(type) + " " + value);
+            functions_ += "define " + llvmType(type) + " " + symbol + "() {\nentry:\n" + local.allocas + local.body +
+                          "}\n\n";
+            fn_ = saved;
+        }
+        return "call " + llvmType(type) + " " + symbol + "()";
+    }
 
     // The call that builds a fresh zero value of an array or list type. Arrays of strings or of
     // other aggregates need every slot filled, which a generated helper function does in a loop.
@@ -556,8 +641,8 @@ class Generator
         long long length = type.kind == TypeKind::Array ? type.length : 0;
         std::string shape = std::to_string(length) + ", i64 " + std::to_string(elemSize(elem)) + ", i64 " +
                             std::to_string(elemKind(elem));
-        bool needsFill = type.kind == TypeKind::Array && (elem.kind == TypeKind::String || isAggregate(elem));
-        if (!needsFill)
+        bool fillNeeded = type.kind == TypeKind::Array && needsFill(elem);
+        if (!fillNeeded)
             return "call ptr @nl_list_new(i64 " + shape + ")";
 
         std::string name = typeName(type);
@@ -567,14 +652,14 @@ class Generator
             int id = static_cast<int>(zeroConstructors_.size());
             known = zeroConstructors_.emplace(name, id).first;
             bool isString = elem.kind == TypeKind::String;
-            std::string fill = isString ? "" : "  %z = " + zeroConstructor(elem) + "\n";
+            std::string fill = isString ? "" : "  %z = " + (isStructValue(elem) ? zeroStructCall(elem) : zeroConstructor(elem)) + "\n";
             std::string zeroPtr = isString ? stringConstant("") : "%z";
             std::string fn = "define ptr @nl.zero." + std::to_string(id) +
                              "() {\nentry:\n  %l = call ptr @nl_list_new(i64 " + shape +
                              ")\n  br label %loop\nloop:\n  %i = phi i64 [ 0, %entry ], [ %next, %body ]\n" +
                              "  %c = icmp slt i64 %i, " + std::to_string(length) +
                              "\n  br i1 %c, label %body, label %done\nbody:\n" + fill +
-                             "  %p = call ptr @nl_elem(ptr %l, i64 %i)\n  store ptr " + zeroPtr + ", ptr %p\n" +
+                             "  %p = call ptr @nl_elem(ptr %l, i64 %i)\n  store " + llvmType(elem) + " " + zeroPtr + ", ptr %p\n" +
                              "  %next = add i64 %i, 1\n  br label %loop\ndone:\n  ret ptr %l\n}\n\n";
             functions_ += fn;
         }
@@ -597,6 +682,8 @@ class Generator
     {
         if (from == Type::Int && to == Type::Float)
             return emit("sitofp i64 " + value + " to double");
+        if (isStructValue(from) && to.kind == TypeKind::Class)
+            return box(value, from);
         if (isBoxed(to) && !from.nullable && from.kind != TypeKind::Null)
             return box(convert(value, from, to.withNullable(false)), to.withNullable(false));
         return value;
@@ -605,6 +692,15 @@ class Generator
     // A nullable number lives in a heap block of one 8-byte slot; null means absent.
     std::string box(const std::string &value, const Type &type)
     {
+        if (type.kind == TypeKind::Struct)
+        {
+            // A heap copy shaped like an object, so it can be used as a nullable struct or through an interface.
+            std::string object = emit("call ptr @nl_object_new(i64 " + std::to_string(8 * slotsOf(type)) + ", i64 " +
+                                      std::to_string(classes_.at(type.name).tag) + ")");
+            line("store " + llvmType(type) + " " + value + ", ptr " + object);
+            line("store i64 " + std::to_string(classes_.at(type.name).tag) + ", ptr " + object);
+            return object;
+        }
         std::string bits = value;
         if (type.kind == TypeKind::Float)
             bits = emit("bitcast double " + value + " to i64");
@@ -619,6 +715,8 @@ class Generator
     {
         if (!isValueKind(type))
             return boxed;
+        if (type.kind == TypeKind::Struct)
+            return emit("load " + llvmType(type) + ", ptr " + boxed);
         std::string bits = emit("load i64, ptr " + boxed);
         if (type.kind == TypeKind::Float)
             return emit("bitcast i64 " + bits + " to double");
@@ -660,6 +758,14 @@ class Generator
             globals_ += ptr + ".init = global i1 false\n";
             if (std::string(llvmType(type)) == "ptr")
                 pointerGlobals_.push_back(ptr);
+            if (isStructValue(type))
+            {
+                for (int slot = 0; slot < slotsOf(type); ++slot)
+                    pointerGlobals_.push_back("getelementptr inbounds (" + llvmType(type) + ", ptr " + ptr +
+                                              ", i64 0, i64 " + std::to_string(slot) + ")");
+                if (store.empty() && needsFill(type))
+                    store = zero(type);
+            }
             if (isAggregate(type))
             {
                 std::string made = "%gi." + std::to_string(globalInits_++);
@@ -974,7 +1080,7 @@ class Generator
     {
         if (n.isInterface)
             return;
-        Type self = Type::classType(prefix_ + n.name);
+        Type self = n.isStruct ? Type::structType(prefix_ + n.name) : Type::classType(prefix_ + n.name);
         currentClass_ = self.name;
         for (size_t i = 0; i < n.constructors.size(); ++i)
             genFunction(n.constructors[i], prefix_ + n.name + ".constructor." + std::to_string(i), &self);
@@ -997,7 +1103,14 @@ class Generator
         scopes_.emplace_back();
 
         std::string params = self ? "ptr %this.arg" : "";
-        if (self)
+        if (self && self->kind == TypeKind::Struct)
+        {
+            std::string slot = "%v.this";
+            local.allocas += "  " + slot + " = alloca ptr\n";
+            line("store ptr %this.arg, ptr " + slot);
+            scopes_.back()["this"] = {slot, *self, true};
+        }
+        else if (self)
             declare("this", *self, "%this.arg");
         for (const Param &p : n.params)
             params += std::string(params.empty() ? "" : ", ") + llvmType(p.type) + " %" + p.name + ".arg";
@@ -1061,11 +1174,22 @@ class Generator
 
     int fieldOffset(const std::string &className, const std::string &field) const
     {
-        std::vector<const Param *> fields = allFields(className);
-        for (size_t i = 0; i < fields.size(); ++i)
-            if (fields[i]->name == field)
-                return static_cast<int>(8 * (i + 1));
+        int slot = 1;
+        for (const Param *candidate : allFields(className))
+        {
+            if (candidate->name == field)
+                return 8 * slot;
+            slot += slotsOf(candidate->type);
+        }
         return 0;
+    }
+
+    int objectSlots(const std::string &className) const
+    {
+        int slots = 1;
+        for (const Param *field : allFields(className))
+            slots += slotsOf(field->type);
+        return slots;
     }
 
     struct MethodRef
@@ -1148,10 +1272,46 @@ class Generator
             checkGlobalReady("@nl." + n.staticSymbol, n.name);
             return "@nl." + n.staticSymbol;
         }
-        std::string object = genExpr(*n.base);
-        checkObject(object);
+        std::string object;
+        if (n.base->type.kind == TypeKind::Struct)
+            object = n.base->type.nullable ? genExpr(*n.base) : addressOf(*n.base);
+        else
+        {
+            object = genExpr(*n.base);
+            checkObject(object);
+        }
         return emit("getelementptr i8, ptr " + object + ", i64 " +
                     std::to_string(fieldOffset(n.base->type.name, n.name)));
+    }
+
+    // Where the value of an expression is stored, so that a struct can be read or changed in place. A value that is
+    // not stored anywhere, such as the result of a call, is put in a temporary first.
+    std::string addressOf(const Expr &e)
+    {
+        if (auto *id = std::get_if<Ident>(&e.node))
+        {
+            if (!id->symbol.empty())
+                return "@nl." + id->symbol;
+            const Var &var = lookup(id->name);
+            if (var.holdsAddress || var.type.nullable)
+                return emit("load ptr, ptr " + var.ptr); // `this`, or a nullable struct already checked for null
+            if (var.ptr.rfind("@nl.", 0) == 0)
+                checkGlobalReady(var.ptr, id->name);
+            return var.ptr;
+        }
+        if (auto *member = std::get_if<Member>(&e.node); member && member->enumValue < 0 && !member->optional)
+            return fieldAddress(*member);
+        if (auto *index = std::get_if<Index>(&e.node))
+        {
+            std::string base = genExpr(*index->base);
+            std::string at = genExpr(*index->index);
+            return emitChecked("call ptr @nl_elem(ptr " + base + ", i64 " + at + ")");
+        }
+        std::string value = genExpr(e);
+        std::string slot = "%tmp." + std::to_string(fn_->vars++);
+        fn_->allocas += "  " + slot + " = alloca " + llvmType(e.type) + "\n";
+        line("store " + llvmType(e.type) + " " + value + ", ptr " + slot);
+        return slot;
     }
 
     std::string val(const Member &n, const Expr &e)
@@ -1180,24 +1340,33 @@ class Generator
     std::string newObject(const std::string &className, const std::unordered_set<std::string> &given)
     {
         std::vector<const Param *> fields = allFields(className);
-        std::string object = emit("call ptr @nl_object_new(i64 " + std::to_string(8 * (fields.size() + 1)) + ", i64 " +
-                                  std::to_string(classes_.at(className).tag) + ")");
+        std::string object = emit("call ptr @nl_object_new(i64 " + std::to_string(8 * objectSlots(className)) +
+                                  ", i64 " + std::to_string(classes_.at(className).tag) + ")");
         for (const Param *field : fields)
         {
-            if (given.count(field->name) || (field->type.kind != TypeKind::String && !isAggregate(field->type)))
+            if (given.count(field->name) || !needsFill(field->type))
                 continue;
             std::string value = zero(field->type);
             std::string ptr = emit("getelementptr i8, ptr " + object + ", i64 " +
                                    std::to_string(fieldOffset(className, field->name)));
-            line(std::string("store ptr ") + value + ", ptr " + ptr);
+            line("store " + llvmType(field->type) + " " + value + ", ptr " + ptr);
         }
         return object;
     }
 
-    std::string val(const New &n, const Expr &)
+    // A struct under construction lives in a temporary until it is loaded as a value.
+    std::string newStructSlot(const Type &type)
+    {
+        std::string slot = "%tmp." + std::to_string(fn_->vars++);
+        fn_->allocas += "  " + slot + " = alloca " + llvmType(type) + "\n";
+        line("store " + llvmType(type) + " " + zero(type) + ", ptr " + slot);
+        return slot;
+    }
+
+    std::string val(const New &n, const Expr &e)
     {
         const ClassInfo &info = classes_.at(n.name);
-        std::string object = newObject(n.name, {});
+        std::string object = isStructValue(e.type) ? newStructSlot(e.type) : newObject(n.name, {});
         std::string args = "ptr " + object;
         for (size_t i = 0; i < n.args.size(); ++i)
         {
@@ -1207,16 +1376,16 @@ class Generator
         }
         line("call void @nl." + n.name + ".constructor." + std::to_string(n.ctor) + "(" + args + ")");
         checkError();
-        return object;
+        return isStructValue(e.type) ? emit("load " + llvmType(e.type) + ", ptr " + object) : object;
     }
 
-    std::string val(const ClassLit &n, const Expr &)
+    std::string val(const ClassLit &n, const Expr &e)
     {
         std::vector<const Param *> fields = allFields(n.name);
         std::unordered_set<std::string> given;
         for (const FieldInit &init : n.fields)
             given.insert(init.name);
-        std::string object = newObject(n.name, given);
+        std::string object = isStructValue(e.type) ? newStructSlot(e.type) : newObject(n.name, given);
         for (const FieldInit &init : n.fields)
         {
             const Param *field = nullptr;
@@ -1228,7 +1397,7 @@ class Generator
                 emit("getelementptr i8, ptr " + object + ", i64 " + std::to_string(fieldOffset(n.name, init.name)));
             line(std::string("store ") + llvmType(field->type) + " " + value + ", ptr " + ptr);
         }
-        return object;
+        return isStructValue(e.type) ? emit("load " + llvmType(e.type) + ", ptr " + object) : object;
     }
 
     std::string val(const SuperCall &n, const Expr &)
@@ -1249,14 +1418,18 @@ class Generator
         const std::string &className = n.args[0]->type.name;
         MethodRef found = findMethod(n.isSuper ? n.symbol : className, n.callee);
         const FuncDecl *method = found.decl;
-        std::string receiver = genExpr(*n.args[0]);
+        bool isStruct = n.args[0]->type.kind == TypeKind::Struct;
+        std::string receiver = isStruct && !n.args[0]->type.nullable ? addressOf(*n.args[0]) : genExpr(*n.args[0]);
+        if (isStruct && !n.optional && n.args[0]->type.nullable)
+            checkObject(receiver);
         if (n.optional)
-            return optionalChain(receiver, method->ret, [&] { return invokeMethod(n, found, receiver); });
-        checkObject(receiver);
-        return invokeMethod(n, found, receiver);
+            return optionalChain(receiver, method->ret, [&] { return invokeMethod(n, found, receiver, isStruct); });
+        if (!isStruct)
+            checkObject(receiver);
+        return invokeMethod(n, found, receiver, isStruct);
     }
 
-    std::string invokeMethod(const Call &n, const MethodRef &found, const std::string &receiver)
+    std::string invokeMethod(const Call &n, const MethodRef &found, const std::string &receiver, bool direct)
     {
         const FuncDecl *method = found.decl;
         std::string args = "ptr " + receiver;
@@ -1267,7 +1440,7 @@ class Generator
                     convert(genExpr(*n.args[i]), n.args[i]->type, paramType);
         }
         std::string target = "@nl." + found.owner + "." + n.callee;
-        if (!n.isSuper && method->access != Access::Private)
+        if (!direct && !n.isSuper && method->access != Access::Private)
         {
             // The method that runs depends on the object's class, which the tag in slot 0 identifies.
             std::string root = found.owner;
@@ -1311,6 +1484,8 @@ class Generator
             return emit(std::string("load ") + llvmType(e.type) + ", ptr @nl." + n.symbol);
         }
         const Var &var = lookup(n.name);
+        if (var.holdsAddress)
+            return emit("load " + llvmType(var.type) + ", ptr " + emit("load ptr, ptr " + var.ptr));
         if (var.ptr.rfind("@nl.", 0) == 0)
             checkGlobalReady(var.ptr, n.name);
         std::string value = emit(std::string("load ") + llvmType(var.type) + ", ptr " + var.ptr);
@@ -1343,6 +1518,12 @@ class Generator
             return n.op == TokenKind::Eq ? "false" : "true"; // a variable already narrowed to non-null
         if (e.type == Type::String)
             return emit("call ptr @nl_str_concat(ptr " + l + ", ptr " + r + ")");
+        if (isStructValue(lt) && isStructValue(rt))
+        {
+            std::string a = spill(l, lt), b = spill(r, rt);
+            std::string same = equalAt(lt, a, b);
+            return n.op == TokenKind::Eq ? same : emit("xor i1 " + same + ", true");
+        }
         bool isCompare = e.type == Type::Bool;
         bool objects = lt.kind == TypeKind::Class || lt.kind == TypeKind::Null || lt.nullable || rt.nullable;
         Type opType = isCompare ? (lt == rt ? lt : objects ? Type::Null : Type::Float) : e.type;
@@ -1356,6 +1537,36 @@ class Generator
             return emit(compare(n.op, Type::Int, emit("call i64 @nl_str_cmp(ptr " + l + ", ptr " + r + ")"), "0"));
         }
         return emit(compare(n.op, opType, l, r));
+    }
+
+    std::string spill(const std::string &value, const Type &type)
+    {
+        std::string slot = "%tmp." + std::to_string(fn_->vars++);
+        fn_->allocas += "  " + slot + " = alloca " + llvmType(type) + "\n";
+        line("store " + llvmType(type) + " " + value + ", ptr " + slot);
+        return slot;
+    }
+
+    // Whether the values of this type stored at the two addresses are equal, field by field for a struct.
+    std::string equalAt(const Type &type, const std::string &a, const std::string &b)
+    {
+        if (isStructValue(type))
+        {
+            std::string all = "true";
+            for (const Param *field : allFields(type.name))
+            {
+                std::string off = std::to_string(fieldOffset(type.name, field->name));
+                std::string same = equalAt(field->type, emit("getelementptr i8, ptr " + a + ", i64 " + off),
+                                           emit("getelementptr i8, ptr " + b + ", i64 " + off));
+                all = all == "true" ? same : emit("and i1 " + all + ", " + same);
+            }
+            return all;
+        }
+        std::string x = emit("load " + llvmType(type) + ", ptr " + a);
+        std::string y = emit("load " + llvmType(type) + ", ptr " + b);
+        if (type == Type::String)
+            return emit(compare(TokenKind::Eq, Type::Int, emit("call i64 @nl_str_cmp(ptr " + x + ", ptr " + y + ")"), "0"));
+        return emit(compare(TokenKind::Eq, type, x, y));
     }
 
     // a ?? b: b is evaluated only when a is null
@@ -1484,7 +1695,7 @@ class Generator
 
     std::string val(const Call &n, const Expr &e)
     {
-        if (n.method && n.args[0]->type.kind == TypeKind::Class)
+        if (n.method && (n.args[0]->type.kind == TypeKind::Class || n.args[0]->type.kind == TypeKind::Struct))
             return genMethodCall(n, e);
         if (n.callee == "print")
             return genPrint(n);

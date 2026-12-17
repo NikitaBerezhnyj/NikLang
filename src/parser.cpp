@@ -177,6 +177,7 @@ class Parser
             case TokenKind::KwConst:
             case TokenKind::KwClass:
             case TokenKind::KwInterface:
+            case TokenKind::KwStruct:
             case TokenKind::KwAbstract:
             case TokenKind::KwFinal:
             case TokenKind::KwEnum:
@@ -327,8 +328,8 @@ class Parser
         StmtPtr item;
         if (check(TokenKind::KwFunc))
             item = parseFunc();
-        else if (check(TokenKind::KwClass) || check(TokenKind::KwInterface) || check(TokenKind::KwAbstract) ||
-                 check(TokenKind::KwFinal))
+        else if (check(TokenKind::KwClass) || check(TokenKind::KwInterface) || check(TokenKind::KwStruct) ||
+                 check(TokenKind::KwAbstract) || check(TokenKind::KwFinal))
             item = parseClass();
         else if (check(TokenKind::KwEnum))
             item = parseEnum();
@@ -358,6 +359,7 @@ class Parser
             return parseFunc();
         case TokenKind::KwClass:
         case TokenKind::KwInterface:
+        case TokenKind::KwStruct:
         case TokenKind::KwAbstract:
         case TokenKind::KwFinal:
             return parseClass();
@@ -427,15 +429,23 @@ class Parser
         ClassDecl node;
         while (check(TokenKind::KwAbstract) || check(TokenKind::KwFinal))
             (advance().kind == TokenKind::KwAbstract ? node.isAbstract : node.isFinal) = true;
-        if (!check(TokenKind::KwClass) && !check(TokenKind::KwInterface))
+        if (!check(TokenKind::KwClass) && !check(TokenKind::KwInterface) && !check(TokenKind::KwStruct))
             fail(peek(), "expected 'class' but found " + describe(peek()));
         const Token &keyword = advance();
         node.isInterface = keyword.kind == TokenKind::KwInterface;
+        node.isStruct = keyword.kind == TokenKind::KwStruct;
+        if (node.isStruct && (node.isAbstract || node.isFinal))
+            fail(keyword, "a struct cannot be abstract or final");
         if (node.isInterface && (node.isAbstract || node.isFinal))
             fail(keyword, "an interface cannot be abstract or final");
         if (node.isAbstract && node.isFinal)
             fail(keyword, "a class cannot be both abstract and final");
-        node.name = expect(TokenKind::Identifier, node.isInterface ? "an interface name" : "a class name").text;
+        node.name = expect(TokenKind::Identifier, node.isInterface  ? "an interface name"
+                                                  : node.isStruct ? "a struct name"
+                                                                  : "a class name")
+                        .text;
+        if (node.isStruct && check(TokenKind::KwExtends))
+            fail(peek(), "a struct cannot extend another type");
         if (node.isInterface && match(TokenKind::KwExtends))
         {
             do

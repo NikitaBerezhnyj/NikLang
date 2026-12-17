@@ -45,6 +45,7 @@ struct ClassInfo
     std::string base;                    // program-wide name of the class it extends, or empty
     std::vector<std::string> interfaces; // program-wide names
     bool isInterface = false;
+    bool isStruct = false;
     bool isAbstract = false;
     bool isFinal = false;
     std::vector<Param> staticFields;
@@ -91,14 +92,20 @@ bool printable(const Type &t)
 {
     if (t.elem && t.elem->kind == TypeKind::Enum)
         return false;
-    if (t.kind == TypeKind::Class || t.kind == TypeKind::Null)
+    if (t.kind == TypeKind::Class || t.kind == TypeKind::Struct || t.kind == TypeKind::Null)
         return false;
     return t.elem ? printable(*t.elem) : true;
 }
 
 bool isObjectish(const Type &t)
 {
-    return t.kind == TypeKind::Class || t.kind == TypeKind::Null;
+    return t.kind == TypeKind::Class || t.kind == TypeKind::Null || (t.kind == TypeKind::Struct && t.nullable);
+}
+
+// A value with fields and methods: an object of a class or a struct.
+bool hasMembers(const Type &t)
+{
+    return t.kind == TypeKind::Class || t.kind == TypeKind::Struct;
 }
 
 // Every statement and expression below this one that assigns to a plain variable, by name.
@@ -422,12 +429,53 @@ class Analyzer
         return false;
     }
 
-    // A class value has no default: without a value it would be null.
-    static bool startsNull(const Type &type)
+    // A class value has no default: without a value it would be null. A struct has none when a field of it is one.
+    bool startsNull(const Type &type, int depth = 0) const
     {
         if (type.kind == TypeKind::Class)
             return !type.nullable;
-        return type.kind == TypeKind::Array && !type.nullable && startsNull(*type.elem);
+        if (type.kind == TypeKind::Struct && !type.nullable && depth < 16)
+        {
+            for (const Param &field : classes_.at(type.name).fields)
+                if (startsNull(field.type, depth + 1))
+                    return true;
+            return false;
+        }
+        return type.kind == TypeKind::Array && !type.nullable && startsNull(*type.elem, depth + 1);
+    }
+
+    // Structs are compared field by field, which works for plain values and references but not for lists or
+    // nullable numbers and strings; says which field is in the way, or nothing.
+    std::string incomparableField(const Type &type, int depth = 0) const
+    {
+        for (const Param &field : classes_.at(type.name).fields)
+        {
+            const Type &t = field.type;
+            bool plain = !t.nullable && (t.kind == TypeKind::Int || t.kind == TypeKind::Float ||
+                                         t.kind == TypeKind::Bool || t.kind == TypeKind::Char ||
+                                         t.kind == TypeKind::String || t.kind == TypeKind::Enum);
+            if (t.kind == TypeKind::Class || plain)
+                continue;
+            if (t.kind == TypeKind::Struct && !t.nullable && depth < 16)
+            {
+                std::string inner = incomparableField(t, depth + 1);
+                if (inner.empty())
+                    continue;
+                return inner;
+            }
+            return "the field '" + field.name + "' has type " + quote(t);
+        }
+        return "";
+    }
+
+    std::string kindName(const std::string &className) const
+    {
+        return classes_.at(className).isStruct ? "struct" : "class";
+    }
+
+    Type objectType(const std::string &className) const
+    {
+        return classes_.at(className).isStruct ? Type::structType(className) : Type::classType(className);
     }
 
     static std::string mayBeNull(const Type &type, const std::string &what)
@@ -549,6 +597,8 @@ class Analyzer
             return false;
         }
         type.name = visible->second;
+        if (auto it = classes_.find(type.name); it != classes_.end() && it->second.isStruct)
+            type.kind = TypeKind::Struct;
         return true;
     }
 
@@ -596,7 +646,7 @@ class Analyzer
 
     bool assignable(const Type &to, const Type &from) const
     {
-        return basicAssignable(to, from) || (to.kind == TypeKind::Class && from.kind == TypeKind::Class &&
+        return basicAssignable(to, from) || (to.kind == TypeKind::Class && hasMembers(from) &&
                                              (to.nullable || !from.nullable) && isSubtype(from.name, to.name));
     }
 
@@ -750,11 +800,23 @@ class Analyzer
         }
         visibleClasses_[cls.name] = prefix_ + cls.name;
         classes_[prefix_ + cls.name].isInterface = cls.isInterface;
+        classes_[prefix_ + cls.name].isStruct = cls.isStruct;
         classes_[prefix_ + cls.name].isAbstract = cls.isAbstract;
         classes_[prefix_ + cls.name].isFinal = cls.isFinal;
         accepted_.insert(&cls);
         if (cls.exported)
             exports_[module_][cls.name] = {Export::Kind::Class, prefix_ + cls.name};
+    }
+
+    // True when a struct holds `target` by value in one of its fields, directly or inside another struct field.
+    bool structContains(const std::string &from, const std::string &target, std::unordered_set<std::string> &seen) const
+    {
+        for (const Param &field : classes_.at(from).fields)
+            if (field.type.kind == TypeKind::Struct && !field.type.nullable)
+                if (field.type.name == target ||
+                    (seen.insert(field.type.name).second && structContains(field.type.name, target, seen)))
+                    return true;
+        return false;
     }
 
     // Cuts a class off from its base when following the bases leads back to it, so later walks always end.
@@ -780,6 +842,19 @@ class Analyzer
             error(at, "'" + shortName(info.base) + "' is an interface, write 'implements' instead of 'extends'");
             info.base.clear();
             cls.base.clear();
+        }
+        if (!info.base.empty() && classes_.at(info.base).isStruct)
+        {
+            error(at, "'" + shortName(info.base) + "' is a struct and cannot be extended");
+            info.base.clear();
+            cls.base.clear();
+        }
+        if (cls.isStruct)
+        {
+            std::unordered_set<std::string> seen;
+            if (structContains(self, self, seen))
+                error(at, "struct '" + cls.name + "' contains itself, directly or through other structs; use '" +
+                              cls.name + "?' for a field that refers to one");
         }
         for (auto it = info.interfaces.begin(); it != info.interfaces.end();)
         {
@@ -881,7 +956,7 @@ class Analyzer
                 MethodRef impl = findMethod(self, method);
                 if (!impl.info || impl.info->staticMethods.count(method))
                     error(at,
-                          "class '" + cls.name + "' does not implement '" + method + "' of '" + shortName(name) + "'");
+                          kindName(self) + " '" + cls.name + "' does not implement '" + method + "' of '" + shortName(name) + "'");
                 else if (!sameSignature(*impl.info, iface, method))
                     error(at,
                           "'" + method + "' in '" + cls.name + "' does not match the one in '" + shortName(name) + "'");
@@ -1072,6 +1147,8 @@ class Analyzer
             error(s, "'" + n.name + "' must be given a value: " +
                          (n.type.kind == TypeKind::Class
                               ? typeName(n.type) + " cannot be null, write " + typeName(n.type) + "? or add '= ...'"
+                          : n.type.kind == TypeKind::Struct
+                              ? "a field of " + typeName(n.type) + " cannot be null, add '= ...'"
                               : "its elements would start as null, write the element type "
                                 "with a '?' or add '= ...'"));
         declareVar(n.name, n.type, s, n.isConst);
@@ -1365,7 +1442,7 @@ class Analyzer
             return;
         if (n.isInterface)
             return;
-        Type self = Type::classType(prefix_ + n.name);
+        Type self = objectType(prefix_ + n.name);
         currentClass_ = self.name;
         const ClassInfo &info = classes_.at(self.name);
         for (FuncDecl &ctor : n.constructors)
@@ -1504,7 +1581,7 @@ class Analyzer
         for (ExprPtr &part : n.parts)
         {
             Type type = valueOf(*part);
-            if (type.kind == TypeKind::Class)
+            if (hasMembers(type))
             {
                 objectToText(part);
                 continue;
@@ -1544,7 +1621,7 @@ class Analyzer
         Type base = valueOf(*n.base);
         if (base == Type::Error)
             return Type::Error;
-        if (base.kind != TypeKind::Class)
+        if (!hasMembers(base))
         {
             error(e, "cannot read the field '" + n.name + "' of a value of type " + quote(base));
             return Type::Error;
@@ -1569,7 +1646,7 @@ class Analyzer
         }
         error(e, findMethod(base.name, n.name).info
                      ? "'" + n.name + "' is a method, call it as " + n.name + "(...)"
-                     : "class '" + shortName(base.name) + "' has no field '" + n.name + "'");
+                     : kindName(base.name) + " '" + shortName(base.name) + "' has no field '" + n.name + "'");
         return Type::Error;
     }
 
@@ -1655,7 +1732,7 @@ class Analyzer
                 valueOf(*init.value);
             error(e, "class '" + shortName(n.name) + "' has a constructor, create it with new " + shortName(n.name) +
                          "(...)");
-            return Type::classType(n.name);
+            return objectType(n.name);
         }
         std::unordered_set<std::string> seen;
         for (FieldInit &init : n.fields)
@@ -1664,7 +1741,7 @@ class Analyzer
             const Param *field = found.field;
             Type value = valueOf(*init.value, field ? &field->type : nullptr);
             if (!field)
-                error(init, "class '" + shortName(n.name) + "' has no field '" + init.name + "'");
+                error(init, kindName(n.name) + " '" + shortName(n.name) + "' has no field '" + init.name + "'");
             else if (!allowed(field->access, found.owner))
                 error(init, "the field '" + init.name + "' of '" + shortName(found.owner) + "' is " +
                                 accessName(field->access));
@@ -1678,7 +1755,7 @@ class Analyzer
             if (!seen.count(field->name))
                 error(e, "the field '" + field->name + "' needs a value: " + typeName(field->type) +
                              " cannot be null, or declare it as " + typeName(field->type) + "?");
-        return Type::classType(n.name);
+        return objectType(n.name);
     }
 
     Type infer(New &n, const Expr &e)
@@ -1707,12 +1784,12 @@ class Analyzer
             error(e, "'" + shortName(n.name) + "' is abstract and cannot be created");
             return Type::Error;
         }
-        Type result = Type::classType(n.name);
+        Type result = objectType(n.name);
         if (!info.hasConstructor)
         {
             for (ExprPtr &arg : n.args)
                 valueOf(*arg);
-            error(e, "class '" + shortName(n.name) + "' has no constructor, create it as " + shortName(n.name) +
+            error(e, kindName(n.name) + " '" + shortName(n.name) + "' has no constructor, create it as " + shortName(n.name) +
                          " { ... }");
             return result;
         }
@@ -1908,6 +1985,18 @@ class Analyzer
             break;
         case TokenKind::Eq:
         case TokenKind::NotEq:
+            if (l.kind == TypeKind::Struct && r.kind == TypeKind::Struct && l == r && !l.nullable)
+            {
+                std::string bad = incomparableField(l);
+                if (!bad.empty())
+                {
+                    error(e, "cannot compare values of " + quote(l) + ": " + bad);
+                    return Type::Error;
+                }
+                return Type::Bool;
+            }
+            if (l.kind == TypeKind::Struct && r.kind == TypeKind::Struct && (l.nullable || r.nullable))
+                break;
             if (numeric || (l == r && isScalar(l)) || (isObjectish(l) && isObjectish(r)))
                 return Type::Bool;
             break;
@@ -1929,6 +2018,15 @@ class Analyzer
         return id ? "'" + id->name + "'" : "an element";
     }
 
+    // The variable a chain like a.b.c of struct fields starts at, or null when it starts elsewhere.
+    static const Expr *structRoot(const Expr &e)
+    {
+        if (std::holds_alternative<Ident>(e.node))
+            return &e;
+        auto *member = std::get_if<Member>(&e.node);
+        return member && member->base->type.kind == TypeKind::Struct ? structRoot(*member->base) : nullptr;
+    }
+
     // String elements are read-only: string literals live in constant memory.
     bool writable(const Expr &target)
     {
@@ -1947,7 +2045,7 @@ class Analyzer
             error(target, "the static field '" + member->name + "' is final");
             return false;
         }
-        if (auto *member = std::get_if<Member>(&target.node); member && member->base->type.kind == TypeKind::Class)
+        if (auto *member = std::get_if<Member>(&target.node); member && hasMembers(member->base->type))
         {
             FieldRef found = findField(member->base->type.name, member->name);
             auto *self = std::get_if<Ident>(&member->base->node);
@@ -1956,6 +2054,13 @@ class Analyzer
                 error(target, "the field '" + member->name + "' is final and can only be set in a constructor");
                 return false;
             }
+            if (member->base->type.kind == TypeKind::Struct)
+                if (const Expr *root = structRoot(*member->base); root && isConstant(std::get<Ident>(root->node).name) &&
+                                                                  std::get<Ident>(root->node).name != "this")
+                {
+                    error(target, "cannot change a field of the constant '" + std::get<Ident>(root->node).name + "'");
+                    return false;
+                }
         }
         auto *index = std::get_if<Index>(&target.node);
         if (index && index->base->type == Type::String)
@@ -2076,7 +2181,7 @@ class Analyzer
         {
             for (size_t i = 0; i < args.size(); ++i)
             {
-                if (args[i].kind == TypeKind::Class)
+                if (hasMembers(args[i]))
                 {
                     objectToText(n.args[i]);
                     args[i] = Type::String;
@@ -2129,7 +2234,7 @@ class Analyzer
         }
         if (!found.info)
         {
-            error(e, "class '" + shortName(lookupFrom) + "' has no method '" + n.callee + "'");
+            error(e, kindName(lookupFrom) + " '" + shortName(lookupFrom) + "' has no method '" + n.callee + "'");
             return Type::Error;
         }
         const ClassInfo &info = *found.info;
@@ -2181,7 +2286,7 @@ class Analyzer
                 id && !n.isSuper && !find(id->name) && visibleClasses_.count(id->name))
                 return inferStaticCall(n, e, visibleClasses_.at(id->name));
             receiver = valueOf(*n.args[0]);
-            if (receiver->kind == TypeKind::Class)
+            if (hasMembers(*receiver))
             {
                 if (receiver->nullable && !n.optional)
                 {

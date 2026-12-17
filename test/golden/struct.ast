@@ -1,0 +1,9 @@
+export struct Point
+  field public float x
+  field public float y
+  func len() -> float
+    return x
+struct Tagged implements Named
+  field public string label
+  func constructor(string l) -> void
+    expr (= (. this label) l)

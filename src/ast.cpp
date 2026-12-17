@@ -34,6 +34,11 @@ Type Type::classType(std::string name)
     return {TypeKind::Class, nullptr, 0, std::move(name)};
 }
 
+Type Type::structType(std::string name)
+{
+    return {TypeKind::Struct, nullptr, 0, std::move(name)};
+}
+
 Type Type::enumType(std::string name)
 {
     return {TypeKind::Enum, nullptr, 0, std::move(name)};
@@ -47,7 +52,7 @@ bool Type::operator==(const Type &other) const
         return length == other.length && *elem == *other.elem;
     if (kind == TypeKind::List)
         return *elem == *other.elem;
-    if (kind == TypeKind::Class || kind == TypeKind::Enum)
+    if (kind == TypeKind::Class || kind == TypeKind::Enum || kind == TypeKind::Struct)
         return name == other.name;
     return true;
 }
@@ -79,6 +84,7 @@ std::string typeNameWithoutMark(const Type &type)
     case TypeKind::Null:
         return "null";
     case TypeKind::Class:
+    case TypeKind::Struct:
     case TypeKind::Enum:
         return type.name.substr(type.name.rfind('.') + 1);
     case TypeKind::Array:
@@ -341,7 +347,7 @@ class Printer
     void print(const ClassDecl &n, int d)
     {
         line(d) << (n.exported ? "export " : "") << (n.isAbstract ? "abstract " : "") << (n.isFinal ? "final " : "")
-                << (n.isInterface ? "interface " : "class ") << n.name;
+                << (n.isInterface ? "interface " : n.isStruct ? "struct " : "class ") << n.name;
         if (!n.base.empty())
             out_ << " extends " << n.base;
         for (size_t i = 0; i < n.interfaces.size(); ++i)

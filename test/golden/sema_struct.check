@@ -1,0 +1,11 @@
+test/sema/errors_struct.nl:1:1: error: struct 'Node' contains itself, directly or through other structs; use 'Node?' for a field that refers to one
+test/sema/errors_struct.nl:2:1: error: struct 'A' contains itself, directly or through other structs; use 'A?' for a field that refers to one
+test/sema/errors_struct.nl:3:1: error: struct 'B' contains itself, directly or through other structs; use 'B?' for a field that refers to one
+test/sema/errors_struct.nl:6:1: error: 'Ok' is a struct and cannot be extended
+test/sema/errors_struct.nl:20:1: error: struct 'J' does not implement 'f' of 'I'
+test/sema/errors_struct.nl:11:1: error: cannot change a field of the constant 'fixed'
+test/sema/errors_struct.nl:13:43: error: cannot compare values of 'Bag': the field 'items' has type 'int[]'
+test/sema/errors_struct.nl:14:1: error: 'r' must be given a value: a field of Ref cannot be null, add '= ...'
+test/sema/errors_struct.nl:16:9: error: a nullable value can only be compared with null; check it first or use '??'
+test/sema/errors_struct.nl:17:8: error: cannot assign 'null' to 'p2' of type 'P'
+test/sema/errors_struct.nl:18:1: error: struct 'P' has no field 'y'
