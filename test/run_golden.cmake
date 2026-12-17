@@ -3,7 +3,7 @@ if(STDIN)
   set(stdin_args INPUT_FILE ${SRC}/${STDIN})
 endif()
 execute_process(COMMAND ${NIKLANG} ${INPUT} ${FLAG} WORKING_DIRECTORY ${SRC} ${stdin_args}
-  OUTPUT_VARIABLE out ERROR_VARIABLE err)
+  OUTPUT_VARIABLE out ERROR_VARIABLE err ENCODING UTF-8)
 file(READ ${SRC}/${EXPECTED} expected)
 string(REPLACE "\r\n" "\n" expected "${expected}")
 string(REPLACE "\r\n" "\n" actual "${out}${err}")
