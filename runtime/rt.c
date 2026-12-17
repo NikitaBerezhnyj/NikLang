@@ -11,6 +11,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <sys/resource.h>
 
 // Source files are UTF-8; without this a console on a legacy code page prints Ukrainian text as garbage.
 __attribute__((constructor)) static void use_utf8_console(void)
@@ -80,6 +82,7 @@ static size_t live_bytes;
 static size_t threshold = MIN_THRESHOLD;
 static int gc_stress;
 static char *stack_base;
+int64_t nl_stack_limit; // generated code raises "stack overflow" when a frame lies below this address
 static void *const *global_roots;
 static int64_t global_count;
 
@@ -202,6 +205,18 @@ void nl_gc_init(char *base, void *const *roots, int64_t count)
 #endif
     global_roots = roots;
     global_count = count;
+    size_t stack_size = 8u << 20;
+#ifdef _WIN32
+    nl_stack_limit = (int64_t)low;
+    stack_size = 0;
+#else
+    struct rlimit limit;
+    if (getrlimit(RLIMIT_STACK, &limit) == 0 && limit.rlim_cur != RLIM_INFINITY)
+        stack_size = (size_t)limit.rlim_cur;
+#endif
+    if (stack_size)
+        nl_stack_limit = (int64_t)(base - stack_size);
+    nl_stack_limit += 256 << 10; // room for the runtime itself when the error is raised
     const char *stress = getenv("NL_GC_STRESS");
     gc_stress = stress && stress[0] == '1';
 }

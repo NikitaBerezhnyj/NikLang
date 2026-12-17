@@ -34,6 +34,7 @@ declare ptr @nl_repeat(ptr, i64)
 @nl_error_tag = external global i64
 @nl_class_names = external global ptr
 declare void @nl_uncaught()
+@nl_stack_limit = external global i64
 declare void @nl_gc_init(ptr, ptr, i64)
 declare void @nl_gc()
 declare i64 @nl_memory_used()
@@ -423,6 +424,20 @@ class Generator
     }
 
     // a op b on i64 through LLVM's checked intrinsics; a result that does not fit raises "integer overflow"
+    // Runaway recursion becomes a catchable error: every function compares its frame with the limit set at startup.
+    void genStackCheck()
+    {
+        std::string frame = emit("call ptr @llvm.frameaddress.p0(i32 0)");
+        std::string address = emit("ptrtoint ptr " + frame + " to i64");
+        std::string low = emit("icmp ult i64 " + address + ", " + emit("load i64, ptr @nl_stack_limit"));
+        std::string fail = label("stack.overflow");
+        std::string ok = label("stack.ok");
+        terminate("br i1 " + low + ", label %" + fail + ", label %" + ok);
+        startBlock(fail);
+        raiseConstant("stack overflow");
+        startBlock(ok);
+    }
+
     std::string checkedArith(const char *intrinsic, const std::string &a, const std::string &b)
     {
         std::string pair = emit(std::string("call { i64, i1 } @llvm.") + intrinsic + ".with.overflow.i64(i64 " + a +
@@ -874,6 +889,7 @@ class Generator
             params += std::string(params.empty() ? "" : ", ") + llvmType(p.type) + " %" + p.name + ".arg";
         for (const Param &p : n.params)
             declare(p.name, p.type, "%" + p.name + ".arg");
+        genStackCheck();
         for (const StmtPtr &s : n.body.stmts)
             genStmt(*s);
         if (!local.terminated)
