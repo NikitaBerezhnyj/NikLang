@@ -32,12 +32,14 @@ Each release lists what it adds and why it sits where it does.
     out-of-memory and an AddressSanitizer CI job go to v0.7.0 with the other catchable runtime errors.
   _Why together:_ the Cyrillic bug was the most visible one, and everything after it (collections, closures, files)
   allocates and is better written on top of a runtime that frees.
-- **v0.7.0, safe values.** Null safety (`T?`, `?.`, `??`, flow-sensitive checks), definite initialization (fields and
-  globals; this also removes the "global read before its line" hole), checked integer overflow, catchable stack
-  overflow, printing objects through a `toString()` method.
+- **v0.7.0, safe values** (done). Nullable types `T?` for every type including `int?`, with `?.`, `??` and variables
+  narrowed by `!= null` checks; a global read before its line has run is a catchable error; integer overflow, stack
+  overflow and oversized allocations are catchable errors; objects print through `toString()`; an AddressSanitizer CI
+  job. It was a breaking change: a class variable or field that may be `null` has to be written `T?`.
+  - Not done: a catchable out-of-memory (the program still ends with a message, no memory is corrupted), narrowing of
+    fields and list elements (copy them into a variable), `Type?` in `switch`.
   _Why now:_ it settles the meaning of "a value" before generics and collections are built on top of it. A `map.get`
-  that may find nothing should return `V?`. It is a breaking change: a class variable or field that may be `null` has to
-  be written `T?`, so it comes before the language grows more code that depends on the old rule.
+  that may find nothing should return `V?`.
 - **v0.8.0, language polish.** `struct` value types (see "Structs" below), `switch` as an expression, `static` members, abstract classes, interfaces that extend
   interfaces, several constructors, `final`, `import { a as b }`, `std/math` for `int`, a proper error for
   `for (x in notACollection)`.
@@ -155,9 +157,10 @@ Point p = Point { x: 1, y: 2 };   // fields left out get their zero value
 
 - Fields first or mixed with methods inside one block. Methods are called as `p.length()`; `this` is explicit.
 - A class is a reference, like an array: `Point q = p;` shares the object. `==` compares references.
-- Class variables and fields start as `null`; `null` is a literal comparable with `==` and `!=`. Reading a field or calling a
-  method on `null` throws the catchable error `null reference`.
-- Objects and `null` cannot be printed or put in a template yet (no text form).
+- A class value is never `null` unless its type is written `Point?`. Class variables must be given a value, fields must
+  be listed in a class literal or set in every constructor. The runtime still checks every access and throws the
+  catchable error `null reference` if the type rules were ever bypassed.
+- An object is printed through its own `public func toString() -> string`; without it, printing is a compile error.
 - Keywords of v0.4.0: `var`, `extends`, `implements`, `override`, `super`, `interface`, `private`, `protected`, `public`, `new`, `constructor`.
 - Every object starts with a hidden type-tag slot and `this` is the first hidden parameter of a method, so virtual calls
   can be added later without changing the layout.

@@ -20,14 +20,11 @@ the safety is invisible.
 
 ## What is not safe yet
 
-1. **Integer overflow wraps silently.**
-2. **Deep recursion crashes** the process with a segmentation fault.
-3. **Out of memory ends the program** with a message instead of a catchable error.
-4. **`null` is a value of every class type**, so any object access can fail at run time.
-5. **A global read before its declaration line has run** sees its zero value.
-6. **`extern func`** can call any C function; C can break anything.
+1. **Out of memory ends the program** with a message instead of a catchable error.
+2. **`extern func`** can call any C function; C can break anything.
 
-Each is assigned to a release in `ROADMAP.md`: 1 to 5 to v0.7.0; 6 stays by design. The collector (v0.6.0) closed the leak.
+The collector (v0.6.0) closed the leak; v0.7.0 made overflow, stack overflow, null and early global reads catchable or
+compile-time errors. Item 1 is left; item 2 stays by design.
 
 ## Reclaiming memory: a tracing garbage collector
 
@@ -79,12 +76,13 @@ not run finalizers, because when they run would be unpredictable.
 - `test/run/gc.nl` allocates in a loop and drops cyclic structures and asserts that the peak heap stays small.
 - Not done yet: an AddressSanitizer build of the runtime in CI (v0.7.0).
 
-## The other holes
+## The other holes (done in v0.7.0 unless stated)
 
 - **Integer overflow** becomes a catchable error (`integer overflow`) using LLVM's checked arithmetic intrinsics.
   Wrapping arithmetic can come back later as explicit named functions in `std/math`.
 - **Stack overflow** becomes a catchable error: every function entry compares the stack pointer with a limit.
-- **Out of memory** becomes a catchable error after one forced collection fails to free enough (v0.7.0; v0.6.0 still ends the program).
+- **Out of memory** should become a catchable error after one forced collection fails to free enough. Not done: it still
+  ends the program with a message, which is safe but not catchable.
 - **Null** becomes opt-in: `T?` is a value that may be null, `T` never is. Reading a `T?` requires `?.`, `??` or a check
   that the compiler can see. Together with definite initialization (a field or global must be set before it is read)
   this removes the `null reference` error from correctly typed code.

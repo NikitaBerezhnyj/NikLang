@@ -18,7 +18,7 @@ function_decl : "func" IDENT "(" [ params ] ")" [ "->" ( type | "void" ) ] block
 params        : param { "," param }
 param         : type IDENT
 
-type          : base_type { "[" [ INT ] "]" }
+type          : base_type [ "?" ] { "[" [ INT ] "]" [ "?" ] }
 base_type     : "int" | "float" | "bool" | "string" | "char"
 
 block         : "{" { statement } "}"
@@ -48,7 +48,8 @@ return_stmt   : "return" [ expression ] ";"
 try_stmt      : "try" block { "catch" "(" type IDENT ")" block } [ "finally" block ]
 
 expression    : assignment
-assignment    : logic_or [ ( "=" | "+=" | "-=" | "*=" | "/=" ) assignment ]
+assignment    : coalesce [ ( "=" | "+=" | "-=" | "*=" | "/=" ) assignment ]
+coalesce      : logic_or [ "??" coalesce ]
 logic_or      : logic_and { "||" logic_and }
 logic_and     : equality  { "&&" equality }
 equality      : comparison { ( "==" | "!=" ) comparison }
@@ -56,7 +57,7 @@ comparison    : term { ( "<" | ">" | "<=" | ">=" ) term }
 term          : factor { ( "+" | "-" ) factor }
 factor        : unary { ( "*" | "/" | "%" ) unary }
 unary         : ( "-" | "!" ) unary | postfix
-postfix       : primary { "(" [ arguments ] ")" | "[" expression "]" | "." IDENT [ "(" [ arguments ] ")" ] | "++" | "--" }
+postfix       : primary { "(" [ arguments ] ")" | "[" expression "]" | ( "." | "?." ) IDENT [ "(" [ arguments ] ")" ] | "++" | "--" }
 arguments     : expression { "," expression }
 primary       : "null" | IDENT "{" [ IDENT ":" expression { "," IDENT ":" expression } ] "}" | "this" | INT | FLOAT | STRING | CHAR | template | array_literal | "true" | "false" | IDENT | "(" expression ")"
 array_literal : "[" [ expression { "," expression } ] "]"
@@ -93,7 +94,20 @@ Errors
 Constants, classes and modules
   - const needs a type and a value and cannot be assigned again. It is shallow: const int[] xs still lets xs.push(1).
   - A class holds fields and methods; this is explicit. Point { x: 1 } builds an object, omitted fields are zero values.
-    Classes are references, like arrays; class variables and fields start as null.
+    Classes are references, like arrays. A class value is never null unless its type is written with a ?.
+  - T? is a value that may be null (Node?, int?, string?, int[]?; Node?[] is a list whose elements may be null). T never
+    is. A T? is read with ?. (a?.b is null when a is), with ?? (a ?? b is b when a is null) or after a check:
+    inside if (x != null), while (x != null), after if (x == null) { return; }, and in the right side of && and ||
+    the variable x counts as T. This works for local variables and parameters, and for top-level variables until a
+    function is called. It stops at any assignment to x that may store null. Nothing else (fields, list elements)
+    is narrowed: copy it into a variable first. null can only be assigned to a T?; T? can only be compared with null.
+  - A variable of class type must be given a value (Node n = ...). A field of class type must be listed in a class
+    literal or set in every constructor. Node?[3] holds three nulls, Node[3] is an error.
+  - A global read inside a function before its declaration has run throws a catchable error.
+  - Integer arithmetic that does not fit in 64 bits (including -x and x / -1 for the smallest int) throws the
+    catchable error 'integer overflow'. Runaway recursion throws 'stack overflow'.
+  - print, toString and ${ } write an object through its own public func toString() -> string; without one it is an
+    error. A T? prints as null when it is null.
   - An enum is a list of names; Color.Red is a value of type Color. Values can be compared with == and != and printed
     by name, nothing else (no numbers, no <, no arrays printed). An enum variable starts as its first name.
   - switch compares one value with the expressions of each case from the top and runs the first case that is equal; the
