@@ -1,0 +1,3 @@
+test/sema/errors_tostring.nl:3:7: error: cannot print a value of type 'A': add 'public func toString() -> string'
+test/sema/errors_tostring.nl:4:10: error: cannot print a value of type 'A': add 'public func toString() -> string'
+test/sema/errors_tostring.nl:7:7: error: cannot print a value of type 'B': add 'public func toString() -> string'

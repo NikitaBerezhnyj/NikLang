@@ -951,11 +951,41 @@ class Analyzer
     Type infer(FloatLit &, const Expr &) { return Type::Float; }
     Type infer(StringLit &, const Expr &) { return Type::String; }
 
+    // An object is printed through its own `public func toString() -> string`: the expression becomes a call of it.
+    void objectToText(ExprPtr &slot)
+    {
+        MethodRef found = findMethod(slot->type.name, "toString");
+        bool usable = found.info && found.info->methodParams.at("toString").empty() &&
+                      found.info->methodReturns.at("toString") == Type::String &&
+                      found.info->methodAccess.at("toString") == Access::Public;
+        if (!usable)
+        {
+            error(*slot,
+                  "cannot print a value of type " + quote(slot->type) + ": add 'public func toString() -> string'");
+            return;
+        }
+        auto call = std::make_unique<Expr>();
+        call->line = slot->line;
+        call->col = slot->col;
+        call->type = Type::String;
+        Call node;
+        node.callee = "toString";
+        node.method = true;
+        node.args.push_back(std::move(slot));
+        call->node = std::move(node);
+        slot = std::move(call);
+    }
+
     Type infer(Template &n, const Expr &)
     {
         for (ExprPtr &part : n.parts)
         {
             Type type = valueOf(*part);
+            if (type.kind == TypeKind::Class)
+            {
+                objectToText(part);
+                continue;
+            }
             if (type != Type::Error && !printable(type))
                 error(*part, "cannot turn a value of type " + quote(type) + " into text");
         }
@@ -1316,13 +1346,18 @@ class Analyzer
     }
 
     // Built-ins whose signature depends on the argument types.
-    Type inferGeneric(const Call &n, const Expr &e, const std::vector<Type> &args)
+    Type inferGeneric(Call &n, const Expr &e, std::vector<Type> &args)
     {
         static const std::unordered_map<std::string, size_t> arity = {
             {"toString", 1}, {"len", 1}, {"push", 2}, {"pop", 1}};
         if (n.callee == "print" || n.callee == "toString")
             for (size_t i = 0; i < args.size(); ++i)
-                if (args[i] != Type::Error && !printable(args[i]))
+                if (args[i].kind == TypeKind::Class)
+                {
+                    objectToText(n.args[i]);
+                    args[i] = Type::String;
+                }
+                else if (args[i] != Type::Error && !printable(args[i]))
                     error(*n.args[i], "cannot print a value of type " + quote(args[i]));
         auto required = arity.find(n.callee);
         if (required != arity.end() && args.size() != required->second)

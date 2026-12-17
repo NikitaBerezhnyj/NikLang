@@ -6,4 +6,4 @@ test/sema/errors_catch.nl:8:1: error: this 'catch' is never reached, an earlier 
 test/sema/errors_catch.nl:9:1: error: this 'catch' is never reached, an earlier one already handles 'string'
 test/sema/errors_catch.nl:11:1: error: 'catch' can receive a 'string' or an object but declares 'int'
 test/sema/errors_catch.nl:12:1: error: unknown type 'Missing'
-test/sema/errors_catch.nl:14:76: error: cannot print a value of type 'B'
+test/sema/errors_catch.nl:14:76: error: cannot print a value of type 'B': add 'public func toString() -> string'

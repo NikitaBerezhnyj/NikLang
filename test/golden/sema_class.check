@@ -13,9 +13,9 @@ test/sema/errors_class.nl:10:7: error: 'f' is a method, call it as f(...)
 test/sema/errors_class.nl:11:1: error: class 'A' has no method 'nothing'
 test/sema/errors_class.nl:12:1: error: method 'f' expects 0 argument(s) but got 1
 test/sema/errors_class.nl:14:7: error: cannot read the field 'x' of a value of type 'int'
-test/sema/errors_class.nl:15:7: error: cannot print a value of type 'A'
+test/sema/errors_class.nl:15:7: error: cannot print a value of type 'A': add 'public func toString() -> string'
 test/sema/errors_class.nl:16:7: error: cannot print a value of type 'A[]'
-test/sema/errors_class.nl:17:10: error: cannot turn a value of type 'A' into text
+test/sema/errors_class.nl:17:10: error: cannot print a value of type 'A': add 'public func toString() -> string'
 test/sema/errors_class.nl:19:7: error: cannot print a value of type 'A[2]'
 test/sema/errors_class.nl:20:7: error: cannot print a value of type 'null'
 test/sema/errors_class.nl:21:12: error: cannot assign 'null' to 'bad2' of type 'int'
