@@ -9,10 +9,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef _WIN32
+#include <sys/resource.h>
+#endif
+
 #ifdef _WIN32
 #include <windows.h>
-#else
-#include <sys/resource.h>
 
 // Source files are UTF-8; without this a console on a legacy code page prints Ukrainian text as garbage.
 __attribute__((constructor)) static void use_utf8_console(void)
