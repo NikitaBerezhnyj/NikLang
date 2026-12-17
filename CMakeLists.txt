@@ -131,3 +131,4 @@ add_golden_test(ast_switch_errors test/parser/switch_errors.nl -p test/golden/sw
 add_golden_test(run_error_objects test/run/error_objects.nl -r test/run/error_objects.expected)
 add_golden_test(check_catch test/sema/errors_catch.nl -c test/golden/sema_catch.check)
 add_golden_test(run_modules_cyrillic_paths "test/modules/кирилиця/main.nl" -r "test/modules/кирилиця/main.expected")
+add_golden_test(run_text test/run/text.nl -r test/run/text.expected)

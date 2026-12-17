@@ -68,7 +68,7 @@ struct StringLit
 };
 struct CharLit
 {
-    char value;
+    int32_t value;
 };
 struct BoolLit
 {

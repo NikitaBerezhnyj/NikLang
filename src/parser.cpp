@@ -1,5 +1,7 @@
 #include "parser.hpp"
 
+#include "utf8.hpp"
+
 #include <stdexcept>
 
 namespace
@@ -928,7 +930,10 @@ class Parser
         }
         case TokenKind::CharLiteral:
             advance();
-            return makeExpr(token, CharLit{token.text[0]});
+            {
+                size_t size;
+                return makeExpr(token, CharLit{decodeUtf8(token.text, 0, size)});
+            }
         case TokenKind::KwTrue:
         case TokenKind::KwFalse:
             advance();

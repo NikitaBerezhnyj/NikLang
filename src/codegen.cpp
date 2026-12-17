@@ -41,7 +41,7 @@ declare i64 @nl_list_len(ptr)
 declare ptr @nl_list_push(ptr)
 declare ptr @nl_list_pop(ptr)
 declare ptr @nl_list_to_str(ptr)
-declare i8 @nl_str_at(ptr, i64)
+declare i32 @nl_str_at(ptr, i64)
 
 )";
 
@@ -57,7 +57,7 @@ const char *llvmType(Type type)
     case TypeKind::Bool:
         return "i1";
     case TypeKind::Char:
-        return "i8";
+        return "i32";
     case TypeKind::String:
     case TypeKind::Array:
     case TypeKind::List:
@@ -107,7 +107,7 @@ int elemKind(const Type &type)
 
 int elemSize(const Type &type)
 {
-    return type.kind == TypeKind::Bool || type.kind == TypeKind::Char ? 1 : 8;
+    return type.kind == TypeKind::Bool ? 1 : type.kind == TypeKind::Char ? 4 : 8;
 }
 
 std::string zeroValue(Type type, const std::string &emptyString)
@@ -849,7 +849,7 @@ class Generator
     std::string val(const IntLit &n, const Expr &) { return std::to_string(n.value); }
     std::string val(const FloatLit &n, const Expr &) { return floatConst(n.value); }
     std::string val(const StringLit &n, const Expr &) { return stringConstant(n.value); }
-    std::string val(const CharLit &n, const Expr &) { return std::to_string(static_cast<unsigned char>(n.value)); }
+    std::string val(const CharLit &n, const Expr &) { return std::to_string(n.value); }
     std::string val(const BoolLit &n, const Expr &) { return n.value ? "true" : "false"; }
 
     std::string val(const Template &n, const Expr &)
@@ -1194,7 +1194,7 @@ class Generator
         std::string base = genExpr(*n.base);
         std::string index = genExpr(*n.index);
         if (n.base->type == Type::String)
-            return emitChecked("call i8 @nl_str_at(ptr " + base + ", i64 " + index + ")");
+            return emitChecked("call i32 @nl_str_at(ptr " + base + ", i64 " + index + ")");
         std::string ptr = emitChecked("call ptr @nl_elem(ptr " + base + ", i64 " + index + ")");
         return emit(std::string("load ") + llvmType(e.type) + ", ptr " + ptr);
     }
@@ -1307,7 +1307,7 @@ class Generator
                 line("call void @nl_print_bool(i32 " + emit("zext i1 " + v + " to i32") + ")");
                 break;
             case TypeKind::Char:
-                line("call void @nl_print_char(i32 " + emit("zext i8 " + v + " to i32") + ")");
+                line("call void @nl_print_char(i32 " + v + ")");
                 break;
             default:
                 line("call void @nl_print_str(ptr " + toStr(v, arg->type) + ")");
@@ -1344,7 +1344,7 @@ class Generator
         case TypeKind::Bool:
             return emit("call ptr @nl_bool_to_str(i32 " + emit("zext i1 " + v + " to i32") + ")");
         case TypeKind::Char:
-            return emit("call ptr @nl_char_to_str(i32 " + emit("zext i8 " + v + " to i32") + ")");
+            return emit("call ptr @nl_char_to_str(i32 " + v + ")");
         case TypeKind::Array:
         case TypeKind::List:
             return emit("call ptr @nl_list_to_str(ptr " + v + ")");
@@ -1360,5 +1360,19 @@ class Generator
 
 std::string generate(const Project &project)
 {
-    return Generator(project).run();
+    std::string ir = Generator(project).run();
+    // Identifiers may be Cyrillic; LLVM names allow only ASCII, so each such byte becomes _xHH.
+    std::string safe;
+    for (unsigned char c : ir)
+    {
+        if (c < 0x80)
+        {
+            safe += static_cast<char>(c);
+            continue;
+        }
+        char buffer[8];
+        std::snprintf(buffer, sizeof buffer, "_x%02X", c);
+        safe += buffer;
+    }
+    return safe;
 }

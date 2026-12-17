@@ -1,5 +1,7 @@
 #include "ast.hpp"
 
+#include "utf8.hpp"
+
 #include <ostream>
 #include <sstream>
 
@@ -108,7 +110,9 @@ std::string str(const StringLit &n)
 }
 std::string str(const CharLit &n)
 {
-    return std::string("'") + n.value + "'";
+    std::string text = "'";
+    appendUtf8(text, n.value);
+    return text + "'";
 }
 std::string str(const BoolLit &n)
 {

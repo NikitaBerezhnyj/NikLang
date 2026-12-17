@@ -1,5 +1,7 @@
 #include "lexer.hpp"
 
+#include "utf8.hpp"
+
 #include <cctype>
 #include <string_view>
 #include <unordered_map>
@@ -118,7 +120,7 @@ class Lexer
             ++line_;
             col_ = 1;
         }
-        else
+        else if ((static_cast<unsigned char>(c) & 0xC0) != 0x80)
         {
             ++col_;
         }
@@ -130,7 +132,10 @@ class Lexer
         out_.push_back({kind, std::move(text), line, col});
     }
 
-    static bool isIdentStart(char c) { return std::isalpha(static_cast<unsigned char>(c)) || c == '_'; }
+    static bool isIdentStart(char c)
+    {
+        return std::isalpha(static_cast<unsigned char>(c)) || c == '_' || static_cast<unsigned char>(c) >= 0x80;
+    }
     static bool isDigit(char c) { return std::isdigit(static_cast<unsigned char>(c)); }
 
     void skipTrivia()
@@ -358,7 +363,7 @@ class Lexer
             }
         }
         advance();
-        if (error.empty() && kind == TokenKind::CharLiteral && value.size() != 1)
+        if (error.empty() && kind == TokenKind::CharLiteral && utf8Length(value) != 1)
         {
             error = "char literal must contain exactly one character";
         }

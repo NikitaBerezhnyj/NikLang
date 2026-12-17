@@ -90,9 +90,83 @@ void nl_print_bool(int value)
     fputs(value ? "true" : "false", stdout);
 }
 
+// Writes a code point as UTF-8 and returns the number of bytes; anything that is not a code point becomes U+FFFD.
+static int encode_utf8(int32_t point, char out[4])
+{
+    if (point < 0 || point > 0x10FFFF || (point >= 0xD800 && point <= 0xDFFF))
+        point = 0xFFFD;
+    if (point < 0x80)
+    {
+        out[0] = (char)point;
+        return 1;
+    }
+    if (point < 0x800)
+    {
+        out[0] = (char)(0xC0 | point >> 6);
+        out[1] = (char)(0x80 | (point & 0x3F));
+        return 2;
+    }
+    if (point < 0x10000)
+    {
+        out[0] = (char)(0xE0 | point >> 12);
+        out[1] = (char)(0x80 | (point >> 6 & 0x3F));
+        out[2] = (char)(0x80 | (point & 0x3F));
+        return 3;
+    }
+    out[0] = (char)(0xF0 | point >> 18);
+    out[1] = (char)(0x80 | (point >> 12 & 0x3F));
+    out[2] = (char)(0x80 | (point >> 6 & 0x3F));
+    out[3] = (char)(0x80 | (point & 0x3F));
+    return 4;
+}
+
+// Reads the code point starting at text and stores its byte count. A malformed sequence is U+FFFD of one byte.
+static int32_t decode_utf8(const char *text, int *size)
+{
+    const unsigned char *p = (const unsigned char *)text;
+    int extra = p[0] < 0x80 ? 0 : (p[0] >> 5) == 6 ? 1 : (p[0] >> 4) == 14 ? 2 : (p[0] >> 3) == 30 ? 3 : -1;
+    *size = 1;
+    if (extra < 0)
+        return 0xFFFD;
+    int32_t point = extra == 0 ? p[0] : p[0] & (0x3F >> extra);
+    for (int i = 1; i <= extra; ++i)
+    {
+        if ((p[i] & 0xC0) != 0x80)
+            return 0xFFFD;
+        point = (point << 6) | (p[i] & 0x3F);
+    }
+    *size = extra + 1;
+    return point;
+}
+
+static int64_t char_count(const char *text)
+{
+    int64_t count = 0;
+    for (const unsigned char *p = (const unsigned char *)text; *p; ++p)
+        count += (*p & 0xC0) != 0x80;
+    return count;
+}
+
+// Byte offset of the character with the given index, or -1 when the string is shorter.
+static int64_t byte_offset(const char *text, int64_t index)
+{
+    int64_t chars = 0;
+    for (int64_t i = 0;; ++i)
+    {
+        int is_start = (text[i] & 0xC0) != 0x80;
+        if (is_start && chars == index)
+            return i;
+        if (!text[i])
+            return -1;
+        chars += is_start;
+    }
+}
+
 void nl_print_char(int value)
 {
-    putchar(value);
+    char buffer[5];
+    buffer[encode_utf8(value, buffer)] = '\0';
+    fputs(buffer, stdout);
 }
 
 void nl_print_str(const char *text)
@@ -105,13 +179,61 @@ void nl_print_newline(void)
     putchar('\n');
 }
 
+// Replaces every malformed byte with U+FFFD so that strings are always valid UTF-8.
+static char *valid_utf8(const char *text)
+{
+    char *result = nl_alloc(strlen(text) * 3 + 1);
+    char *out = result;
+    while (*text)
+    {
+        int size;
+        int32_t point = decode_utf8(text, &size);
+        if (point == 0xFFFD && size == 1)
+            out += encode_utf8(point, out);
+        else
+        {
+            memcpy(out, text, (size_t)size);
+            out += size;
+        }
+        text += size;
+    }
+    *out = '\0';
+    return result;
+}
+
+#ifdef _WIN32
+// A real console hands out UTF-16 through ReadConsoleW; fgets on it cannot return Cyrillic reliably.
+static int read_console_line(char *buffer, size_t size)
+{
+    HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD mode;
+    if (!GetConsoleMode(in, &mode))
+        return 0;
+    wchar_t wide[2048];
+    DWORD count = 0;
+    if (!ReadConsoleW(in, wide, 2047, &count, NULL))
+        return -1;
+    int bytes = WideCharToMultiByte(CP_UTF8, 0, wide, (int)count, buffer, (int)size - 1, NULL, NULL);
+    buffer[bytes > 0 ? bytes : 0] = '\0';
+    return count > 0 ? 1 : -1;
+}
+#endif
+
 char *nl_input(void)
 {
     char buffer[4096];
+#ifdef _WIN32
+    int console = read_console_line(buffer, sizeof buffer);
+    if (console < 0)
+        return copy_string("");
+    if (console == 0 && !fgets(buffer, sizeof buffer, stdin))
+        return copy_string("");
+#else
     if (!fgets(buffer, sizeof buffer, stdin))
         return copy_string("");
+#endif
     buffer[strcspn(buffer, "\r\n")] = '\0';
-    return copy_string(buffer);
+    return valid_utf8(buffer);
 }
 
 int64_t nl_to_int(const char *text)
@@ -161,7 +283,8 @@ char *nl_bool_to_str(int value)
 
 char *nl_char_to_str(int value)
 {
-    char buffer[2] = {(char)value, '\0'};
+    char buffer[5];
+    buffer[encode_utf8(value, buffer)] = '\0';
     return copy_string(buffer);
 }
 
@@ -183,28 +306,35 @@ char *nl_str_concat(const char *a, const char *b)
 
 int64_t nl_str_len(const char *text)
 {
-    return (int64_t)strlen(text);
+    return char_count(text);
 }
 
 char *nl_substring(const char *text, int64_t start, int64_t count)
 {
-    int64_t length = (int64_t)strlen(text);
+    int64_t length = char_count(text);
     if (start < 0 || count < 0 || start > length || count > length - start)
     {
         raise("substring out of range: start %lld, count %lld, length %lld", (long long)start, (long long)count,
               (long long)length);
         return dummy_text;
     }
-    char *result = nl_alloc((size_t)count + 1);
-    memcpy(result, text + start, (size_t)count);
-    result[count] = '\0';
+    int64_t from = byte_offset(text, start);
+    int64_t to = byte_offset(text, start + count);
+    char *result = nl_alloc((size_t)(to - from) + 1);
+    memcpy(result, text + from, (size_t)(to - from));
+    result[to - from] = '\0';
     return result;
 }
 
 int64_t nl_index_of(const char *text, const char *needle)
 {
     const char *found = strstr(text, needle);
-    return found ? (int64_t)(found - text) : -1;
+    if (!found)
+        return -1;
+    int64_t index = 0;
+    for (const char *p = text; p < found; ++p)
+        index += (*p & 0xC0) != 0x80;
+    return index;
 }
 
 char *nl_repeat(const char *text, int64_t times)
@@ -282,15 +412,16 @@ void *nl_list_pop(NlList *list)
     return list->data + --list->length * list->elem_size;
 }
 
-char nl_str_at(const char *text, int64_t index)
+int32_t nl_str_at(const char *text, int64_t index)
 {
-    int64_t length = (int64_t)strlen(text);
-    if (index < 0 || index >= length)
+    int64_t offset = index < 0 ? -1 : byte_offset(text, index);
+    if (offset < 0 || !text[offset])
     {
-        raise("index %lld out of range for string of length %lld", (long long)index, (long long)length);
+        raise("index %lld out of range for string of length %lld", (long long)index, (long long)char_count(text));
         return 0;
     }
-    return text[index];
+    int size;
+    return decode_utf8(text + offset, &size);
 }
 
 typedef struct
@@ -336,7 +467,7 @@ static void list_to_buffer(const NlList *list, Buffer *buffer)
             break;
         case 3:
             buffer_add(buffer, "'");
-            buffer_add(buffer, nl_char_to_str(*item));
+            buffer_add(buffer, nl_char_to_str(*(const int32_t *)item));
             buffer_add(buffer, "'");
             break;
         case 4:
