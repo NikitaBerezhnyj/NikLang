@@ -9,5 +9,4 @@ outer caught inner
 cleanup
 rethrown io 1: x
 got 2
-null: null reference
 runtime error: uncaught ParseError

@@ -130,7 +130,7 @@ struct Member // a field read or write: base.name
 {
     ExprPtr base;
     std::string name;
-    int enumValue = -1; // set by sema when this is Color.Red: the number of the name
+    int enumValue = -1;    // set by sema when this is Color.Red: the number of the name
     bool optional = false; // base?.name: null when the base is null
 };
 struct FieldInit
@@ -160,8 +160,8 @@ struct Call
     std::string callee;
     std::vector<ExprPtr> args;
     bool method = false;
-    bool isSuper = false; // super.name(...): the receiver is `this`, the base class method is called directly
-    std::string symbol;   // set by sema for a user function: its program-wide name; for super calls, the class
+    bool isSuper = false;  // super.name(...): the receiver is `this`, the base class method is called directly
+    std::string symbol;    // set by sema for a user function: its program-wide name; for super calls, the class
     bool optional = false; // receiver?.name(...): null when the receiver is null
 };
 

@@ -1,5 +1,5 @@
 class Node {
-    public Node next;
+    public Node? next;
     public string name;
 }
 
@@ -31,7 +31,7 @@ head.next = Node { name: "second" };
 print(churn(20000));
 for (int i = 0; i < 20000; i++) { makeCycle(); }
 gc();
-print(keep, " ", table, " ", head.name, " ", head.next.name);
+print(keep, " ", table, " ", head.name, " ", head.next?.name);
 print(memoryUsed() < 1000000, " ", peak < 4000000);
 
 string[] words = [];

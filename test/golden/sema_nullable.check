@@ -1,0 +1,21 @@
+test/sema/errors_nullable.nl:13:1: error: the constructor of 'Careless' must set the field 'node', Node cannot be null
+test/sema/errors_nullable.nl:19:10: error: cannot assign 'null' to 'b' of type 'Node'
+test/sema/errors_nullable.nl:20:9: error: cannot assign 'null' to 'n' of type 'int'
+test/sema/errors_nullable.nl:22:7: error: cannot read the field 'value' of 'Node?', it may be null: use '?.', '??' or check it with '!= null' first
+test/sema/errors_nullable.nl:23:7: error: cannot read the field 'next' of 'Node?', it may be null: use '?.', '??' or check it with '!= null' first
+test/sema/errors_nullable.nl:24:1: error: cannot read the field 'value' of 'Node?', it may be null: use '?.', '??' or check it with '!= null' first
+test/sema/errors_nullable.nl:25:15: error: operator '+' cannot be applied to 'int?' and 'int'
+test/sema/errors_nullable.nl:26:14: error: operator '+' cannot be applied to 'int?' and 'int'
+test/sema/errors_nullable.nl:27:12: error: cannot assign 'int?' to 's' of type 'string'
+test/sema/errors_nullable.nl:28:10: error: cannot assign 'Node?' to 'c' of type 'Node'
+test/sema/errors_nullable.nl:31:11: error: the right side of '??' must be 'int' but is 'string'
+test/sema/errors_nullable.nl:32:11: error: '??' is not needed here: 'int' is never null
+test/sema/errors_nullable.nl:33:11: error: the field 'node' needs a value: Node cannot be null, or declare it as Node?
+test/sema/errors_nullable.nl:35:14: error: '?.' is not needed here: 'Node' is never null, write '.'
+test/sema/errors_nullable.nl:36:7: error: '?.' is not needed here: 'Node' is never null, write '.'
+test/sema/errors_nullable.nl:37:1: error: 'lonely' must be given a value: Node cannot be null, write Node? or add '= ...'
+test/sema/errors_nullable.nl:38:1: error: 'pair' must be given a value: its elements would start as null, write the element type with a '?' or add '= ...'
+test/sema/errors_nullable.nl:42:7: error: cannot read the field 'value' of 'Node?', it may be null: use '?.', '??' or check it with '!= null' first
+test/sema/errors_nullable.nl:45:3: error: a nullable value can only be compared with null; check it first or use '??'
+test/sema/errors_nullable.nl:46:3: error: a nullable value can only be compared with null; check it first or use '??'
+test/sema/errors_nullable.nl:48:55: error: cannot read the field 'value' of 'Node?', it may be null: use '?.', '??' or check it with '!= null' first

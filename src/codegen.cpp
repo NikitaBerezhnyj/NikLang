@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <set>
 #include <sstream>
 #include <unordered_map>
@@ -42,6 +43,7 @@ declare ptr @llvm.frameaddress.p0(i32)
 declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)
 declare { i64, i1 } @llvm.ssub.with.overflow.i64(i64, i64)
 declare { i64, i1 } @llvm.smul.with.overflow.i64(i64, i64)
+declare ptr @nl_box(i64)
 declare ptr @nl_object_new(i64, i64)
 declare ptr @nl_list_new(i64, i64, i64)
 declare ptr @nl_elem(ptr, i64)
@@ -55,6 +57,8 @@ declare i32 @nl_str_at(ptr, i64)
 
 const char *llvmType(Type type)
 {
+    if (type.nullable)
+        return "ptr"; // a reference may be null; a nullable number is a pointer to a one-slot box
     switch (type.kind)
     {
     case TypeKind::Int:
@@ -89,12 +93,26 @@ std::string floatConst(double value)
 
 bool isAggregate(const Type &type)
 {
-    return type.kind == TypeKind::Array || type.kind == TypeKind::List;
+    return (type.kind == TypeKind::Array || type.kind == TypeKind::List) && !type.nullable;
+}
+
+// Numbers, booleans, characters and enum values: T? for these is boxed, for every other type it is the same pointer.
+bool isValueKind(const Type &type)
+{
+    return type.kind == TypeKind::Int || type.kind == TypeKind::Float || type.kind == TypeKind::Bool ||
+           type.kind == TypeKind::Char || type.kind == TypeKind::Enum;
+}
+
+bool isBoxed(const Type &type)
+{
+    return type.nullable && isValueKind(type);
 }
 
 // Tag the runtime uses to print list elements; aggregates carry their own header.
 int elemKind(const Type &type)
 {
+    if (type.nullable)
+        return 10 + elemKind(type.withNullable(false)); // the slot holds a pointer to the value, or null
     switch (type.kind)
     {
     case TypeKind::Int:
@@ -115,11 +133,15 @@ int elemKind(const Type &type)
 
 int elemSize(const Type &type)
 {
+    if (type.nullable)
+        return 8;
     return type.kind == TypeKind::Bool ? 1 : type.kind == TypeKind::Char ? 4 : 8;
 }
 
 std::string zeroValue(Type type, const std::string &emptyString)
 {
+    if (type.nullable)
+        return "null";
     switch (type.kind)
     {
     case TypeKind::Float:
@@ -570,7 +592,55 @@ class Generator
     {
         if (from == Type::Int && to == Type::Float)
             return emit("sitofp i64 " + value + " to double");
+        if (isBoxed(to) && !from.nullable && from.kind != TypeKind::Null)
+            return box(convert(value, from, to.withNullable(false)), to.withNullable(false));
         return value;
+    }
+
+    // A nullable number lives in a heap block of one 8-byte slot; null means absent.
+    std::string box(const std::string &value, const Type &type)
+    {
+        std::string bits = value;
+        if (type.kind == TypeKind::Float)
+            bits = emit("bitcast double " + value + " to i64");
+        else if (type.kind == TypeKind::Bool)
+            bits = emit("zext i1 " + value + " to i64");
+        else if (type.kind == TypeKind::Char)
+            bits = emit("zext i32 " + value + " to i64");
+        return emit("call ptr @nl_box(i64 " + bits + ")");
+    }
+
+    std::string unbox(const std::string &boxed, const Type &type)
+    {
+        if (!isValueKind(type))
+            return boxed;
+        std::string bits = emit("load i64, ptr " + boxed);
+        if (type.kind == TypeKind::Float)
+            return emit("bitcast i64 " + bits + " to double");
+        if (type.kind == TypeKind::Bool)
+            return emit("trunc i64 " + bits + " to i1");
+        if (type.kind == TypeKind::Char)
+            return emit("trunc i64 " + bits + " to i32");
+        return bits;
+    }
+
+    // Runs `body` only when `receiver` is not null and yields its value as a nullable, or null.
+    std::string optionalChain(const std::string &receiver, const Type &inner, const std::function<std::string()> &body)
+    {
+        bool hasValue = inner != Type::Void;
+        std::string isNull = emit("icmp eq ptr " + receiver + ", null");
+        std::string some = label("opt.some"), none = label("opt.null"), end = label("opt.end");
+        terminate("br i1 " + isNull + ", label %" + none + ", label %" + some);
+        startBlock(some);
+        std::string value = body();
+        if (hasValue && isValueKind(inner) && !inner.nullable)
+            value = box(value, inner);
+        std::string someBlock = fn_->current;
+        terminate("br label %" + end);
+        startBlock(none);
+        terminate("br label %" + end);
+        startBlock(end);
+        return hasValue ? emit("phi ptr [ " + value + ", %" + someBlock + " ], [ null, %" + none + " ]") : "";
     }
 
     // value empty: a global keeps its static zero, a local is explicitly zeroed
@@ -1025,6 +1095,21 @@ class Generator
     {
         if (n.enumValue >= 0)
             return std::to_string(n.enumValue);
+        if (n.optional)
+        {
+            std::string object = genExpr(*n.base);
+            Type fieldType = Type::Error;
+            for (const Param *field : allFields(n.base->type.name))
+                if (field->name == n.name)
+                    fieldType = field->type;
+            return optionalChain(object, fieldType,
+                                 [&]
+                                 {
+                                     std::string address = emit("getelementptr i8, ptr " + object + ", i64 " +
+                                                                std::to_string(fieldOffset(n.base->type.name, n.name)));
+                                     return emit(std::string("load ") + llvmType(fieldType) + ", ptr " + address);
+                                 });
+        }
         return emit(std::string("load ") + llvmType(e.type) + ", ptr " + fieldAddress(n));
     }
 
@@ -1102,7 +1187,15 @@ class Generator
         MethodRef found = findMethod(n.isSuper ? n.symbol : className, n.callee);
         const FuncDecl *method = found.decl;
         std::string receiver = genExpr(*n.args[0]);
+        if (n.optional)
+            return optionalChain(receiver, method->ret, [&] { return invokeMethod(n, found, receiver); });
         checkObject(receiver);
+        return invokeMethod(n, found, receiver);
+    }
+
+    std::string invokeMethod(const Call &n, const MethodRef &found, const std::string &receiver)
+    {
+        const FuncDecl *method = found.decl;
         std::string args = "ptr " + receiver;
         for (size_t i = 1; i < n.args.size(); ++i)
         {
@@ -1123,8 +1216,8 @@ class Generator
             std::string slot = emit("getelementptr ptr, ptr @nl.dt." + root + "." + n.callee + ", i64 " + tag);
             target = emit("load ptr, ptr " + slot);
         }
-        std::string call = std::string("call ") + llvmType(e.type) + " " + target + "(" + args + ")";
-        if (e.type == Type::Void)
+        std::string call = std::string("call ") + llvmType(method->ret) + " " + target + "(" + args + ")";
+        if (method->ret == Type::Void)
         {
             line(call);
             checkError();
@@ -1138,7 +1231,8 @@ class Generator
         if (!n.symbol.empty())
             return emit(std::string("load ") + llvmType(e.type) + ", ptr @nl." + n.symbol);
         const Var &var = lookup(n.name);
-        return emit(std::string("load ") + llvmType(var.type) + ", ptr " + var.ptr);
+        std::string value = emit(std::string("load ") + llvmType(var.type) + ", ptr " + var.ptr);
+        return isBoxed(var.type) && !e.type.nullable ? unbox(value, e.type) : value; // narrowed by a null check
     }
 
     std::string val(const Unary &n, const Expr &e)
@@ -1155,15 +1249,20 @@ class Generator
     {
         if (n.op == TokenKind::AndAnd || n.op == TokenKind::OrOr)
             return shortCircuit(n);
+        if (n.op == TokenKind::QuestionQuestion)
+            return genCoalesce(n, e);
 
         std::string l = genExpr(*n.lhs);
         std::string r = genExpr(*n.rhs);
         Type lt = n.lhs->type;
         Type rt = n.rhs->type;
+        if ((lt.kind == TypeKind::Null && !rt.nullable && rt.kind != TypeKind::Null) ||
+            (rt.kind == TypeKind::Null && !lt.nullable && lt.kind != TypeKind::Null))
+            return n.op == TokenKind::Eq ? "false" : "true"; // a variable already narrowed to non-null
         if (e.type == Type::String)
             return emit("call ptr @nl_str_concat(ptr " + l + ", ptr " + r + ")");
         bool isCompare = e.type == Type::Bool;
-        bool objects = lt.kind == TypeKind::Class || lt.kind == TypeKind::Null;
+        bool objects = lt.kind == TypeKind::Class || lt.kind == TypeKind::Null || lt.nullable || rt.nullable;
         Type opType = isCompare ? (lt == rt ? lt : objects ? Type::Null : Type::Float) : e.type;
         l = convert(l, lt, opType);
         r = convert(r, rt, opType);
@@ -1175,6 +1274,29 @@ class Generator
             return emit(compare(n.op, Type::Int, emit("call i64 @nl_str_cmp(ptr " + l + ", ptr " + r + ")"), "0"));
         }
         return emit(compare(n.op, opType, l, r));
+    }
+
+    // a ?? b: b is evaluated only when a is null
+    std::string genCoalesce(const Binary &n, const Expr &e)
+    {
+        Type left = n.lhs->type;
+        std::string l = genExpr(*n.lhs);
+        if (!left.nullable)
+            return l; // narrowed to non-null by an earlier check, the right side never runs
+        std::string isNull = emit("icmp eq ptr " + l + ", null");
+        std::string some = label("coalesce.some"), none = label("coalesce.none"), end = label("coalesce.end");
+        terminate("br i1 " + isNull + ", label %" + none + ", label %" + some);
+        startBlock(some);
+        std::string present = e.type.nullable ? l : unbox(l, left.withNullable(false));
+        std::string someBlock = fn_->current;
+        terminate("br label %" + end);
+        startBlock(none);
+        std::string fallback = convert(genExpr(*n.rhs), n.rhs->type, e.type);
+        std::string noneBlock = fn_->current;
+        terminate("br label %" + end);
+        startBlock(end);
+        return emit(std::string("phi ") + llvmType(e.type) + " [ " + present + ", %" + someBlock + " ], [ " + fallback +
+                    ", %" + noneBlock + " ]");
     }
 
     // a && b: b is evaluated only when a is true. a || b: only when a is false. phi picks the result by the path taken.
@@ -1297,6 +1419,18 @@ class Generator
             return emit("call i64 @nl_memory_used()");
         if (n.callee == "toInt")
             return emitChecked("call i64 @nl_to_int(ptr " + genExpr(*n.args[0]) + ")");
+        if (n.callee == "len" && n.optional)
+        {
+            std::string receiver = genExpr(*n.args[0]);
+            return optionalChain(
+                receiver, Type::Int,
+                [&]
+                {
+                    return emit(std::string("call i64 ") +
+                                (n.args[0]->type == Type::String.withNullable(true) ? "@nl_str_len" : "@nl_list_len") +
+                                "(ptr " + receiver + ")");
+                });
+        }
         if (n.callee == "len")
             return emit(std::string("call i64 ") + (n.args[0]->type == Type::String ? "@nl_str_len" : "@nl_list_len") +
                         "(ptr " + genExpr(*n.args[0]) + ")");
@@ -1367,6 +1501,11 @@ class Generator
         {
             const ExprPtr &arg = n.args[i];
             const std::string &v = values[i];
+            if (arg->type.nullable)
+            {
+                line("call void @nl_print_str(ptr " + toStr(v, arg->type) + ")");
+                continue;
+            }
             switch (arg->type.kind)
             {
             case TypeKind::Int:
@@ -1407,6 +1546,21 @@ class Generator
 
     std::string toStr(const std::string &v, Type type)
     {
+        if (type.nullable)
+        {
+            std::string isNull = emit("icmp eq ptr " + v + ", null");
+            std::string some = label("text.some"), none = label("text.null"), end = label("text.end");
+            terminate("br i1 " + isNull + ", label %" + none + ", label %" + some);
+            startBlock(some);
+            std::string text = toStr(unbox(v, type.withNullable(false)), type.withNullable(false));
+            std::string someBlock = fn_->current;
+            terminate("br label %" + end);
+            startBlock(none);
+            terminate("br label %" + end);
+            startBlock(end);
+            return emit("phi ptr [ " + text + ", %" + someBlock + " ], [ " + stringConstant("null") + ", %" + none +
+                        " ]");
+        }
         switch (type.kind)
         {
         case TypeKind::Int:

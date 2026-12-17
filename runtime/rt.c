@@ -671,7 +671,22 @@ static void list_to_buffer(const NlList *list, Buffer *buffer)
         if (i)
             buffer_add(buffer, ", ");
         const char *item = list->data + i * list->elem_size;
-        switch (list->kind)
+        int64_t kind = list->kind;
+        if (kind >= 10)
+        {
+            const char *target = *(const char *const *)item;
+            if (!target)
+            {
+                buffer_add(buffer, "null");
+                continue;
+            }
+            kind -= 10;
+            if (kind < 4)
+                item = target; // the box holds the value; strings and nested lists are the pointer itself
+            else
+                item = (const char *)&target;
+        }
+        switch (kind)
         {
         case 0:
             buffer_add(buffer, nl_int_to_str(*(const int64_t *)item));
@@ -705,6 +720,13 @@ char *nl_list_to_str(const NlList *list)
     buffer.text[0] = '\0';
     list_to_buffer(list, &buffer);
     return buffer.text;
+}
+
+void *nl_box(int64_t bits)
+{
+    int64_t *box = nl_alloc(sizeof *box);
+    *box = bits;
+    return box;
 }
 
 // An object is a type tag followed by 8-byte field slots, all zero until the compiled code fills them.

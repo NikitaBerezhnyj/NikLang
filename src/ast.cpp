@@ -194,7 +194,11 @@ std::string str(const Template &n)
 }
 std::string str(const Call &n)
 {
-    std::string s = (n.isSuper ? "(super-method " : n.optional ? "(optional-method " : n.method ? "(method " : "(call ") + n.callee;
+    std::string s = (n.isSuper    ? "(super-method "
+                     : n.optional ? "(optional-method "
+                     : n.method   ? "(method "
+                                  : "(call ") +
+                    n.callee;
     for (const ExprPtr &arg : n.args)
         s += " " + str(*arg);
     return s + ")";

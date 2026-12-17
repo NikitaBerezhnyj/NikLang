@@ -135,7 +135,7 @@ add_golden_test(run_text test/run/text.nl -r test/run/text.expected)
 add_golden_test(run_gc test/run/gc.nl -r test/run/gc.expected)
 
 # The same programs again with a collection before every allocation, which exposes any value the collector forgets.
-foreach(name gc arrays classes inheritance text error_objects try_catch)
+foreach(name gc arrays classes inheritance text error_objects try_catch nullable)
   add_golden_test(stress_${name} test/run/${name}.nl -r test/run/${name}.expected)
   set_tests_properties(stress_${name} PROPERTIES ENVIRONMENT NL_GC_STRESS=1)
 endforeach()
@@ -144,3 +144,5 @@ add_golden_test(run_stack_overflow test/run/stack_overflow.nl -r test/run/stack_
 add_golden_test(run_to_string test/run/to_string.nl -r test/run/to_string.expected)
 add_golden_test(check_tostring test/sema/errors_tostring.nl -c test/golden/sema_tostring.check)
 add_golden_test(ast_nullable test/parser/nullable.nl -p test/golden/nullable.ast)
+add_golden_test(run_nullable test/run/nullable.nl -r test/run/nullable.expected)
+add_golden_test(check_nullable test/sema/errors_nullable.nl -c test/golden/sema_nullable.check)

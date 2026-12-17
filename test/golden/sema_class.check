@@ -16,6 +16,7 @@ test/sema/errors_class.nl:14:7: error: cannot read the field 'x' of a value of t
 test/sema/errors_class.nl:15:7: error: cannot print a value of type 'A': add 'public func toString() -> string'
 test/sema/errors_class.nl:16:7: error: cannot print a value of type 'A[]'
 test/sema/errors_class.nl:17:10: error: cannot print a value of type 'A': add 'public func toString() -> string'
+test/sema/errors_class.nl:18:1: error: 'arr' must be given a value: its elements would start as null, write the element type with a '?' or add '= ...'
 test/sema/errors_class.nl:19:7: error: cannot print a value of type 'A[2]'
 test/sema/errors_class.nl:20:7: error: cannot print a value of type 'null'
 test/sema/errors_class.nl:21:12: error: cannot assign 'null' to 'bad2' of type 'int'

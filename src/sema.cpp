@@ -69,8 +69,11 @@ bool isScalar(const Type &t)
 
 bool basicAssignable(Type to, Type from)
 {
-    return to == from || (to == Type::Float && from == Type::Int) ||
-           (to.kind == TypeKind::Class && from.kind == TypeKind::Null);
+    if (from.kind == TypeKind::Null)
+        return to.nullable;
+    if (to.nullable && !from.nullable)
+        to = to.withNullable(false);
+    return to == from || (to == Type::Float && from == Type::Int);
 }
 
 // Objects and null have no text form; arrays of them do not either.
@@ -86,6 +89,160 @@ bool printable(const Type &t)
 bool isObjectish(const Type &t)
 {
     return t.kind == TypeKind::Class || t.kind == TypeKind::Null;
+}
+
+// Every statement and expression below this one that assigns to a plain variable, by name.
+void collectAssigned(const Expr &e, std::unordered_set<std::string> &names);
+
+void collectAssigned(const Stmt &s, std::unordered_set<std::string> &names);
+
+void collectAssigned(const Block &block, std::unordered_set<std::string> &names)
+{
+    for (const StmtPtr &s : block.stmts)
+        collectAssigned(*s, names);
+}
+
+void collectAssigned(const Expr &e, std::unordered_set<std::string> &names)
+{
+    auto all = [&](const std::vector<ExprPtr> &list)
+    {
+        for (const ExprPtr &x : list)
+            collectAssigned(*x, names);
+    };
+    if (auto *n = std::get_if<Unary>(&e.node))
+        collectAssigned(*n->operand, names);
+    else if (auto *n = std::get_if<Binary>(&e.node))
+    {
+        collectAssigned(*n->lhs, names);
+        collectAssigned(*n->rhs, names);
+    }
+    else if (auto *n = std::get_if<Assign>(&e.node))
+    {
+        if (auto *id = std::get_if<Ident>(&n->target->node))
+            names.insert(id->name);
+        else if (auto *member = std::get_if<Member>(&n->target->node))
+            if (auto *base = std::get_if<Ident>(&member->base->node); base && base->name == "this")
+                names.insert("this." + member->name);
+        collectAssigned(*n->target, names);
+        collectAssigned(*n->value, names);
+    }
+    else if (auto *n = std::get_if<IncDec>(&e.node))
+        collectAssigned(*n->target, names);
+    else if (auto *n = std::get_if<Template>(&e.node))
+        all(n->parts);
+    else if (auto *n = std::get_if<ArrayLit>(&e.node))
+        all(n->elems);
+    else if (auto *n = std::get_if<Index>(&e.node))
+    {
+        collectAssigned(*n->base, names);
+        collectAssigned(*n->index, names);
+    }
+    else if (auto *n = std::get_if<Member>(&e.node))
+        collectAssigned(*n->base, names);
+    else if (auto *n = std::get_if<ClassLit>(&e.node))
+    {
+        for (const FieldInit &init : n->fields)
+            collectAssigned(*init.value, names);
+    }
+    else if (auto *n = std::get_if<SuperCall>(&e.node))
+        all(n->args);
+    else if (auto *n = std::get_if<New>(&e.node))
+        all(n->args);
+    else if (auto *n = std::get_if<Call>(&e.node))
+        all(n->args);
+}
+
+void collectAssigned(const Stmt &s, std::unordered_set<std::string> &names)
+{
+    if (auto *n = std::get_if<VarDecl>(&s.node))
+    {
+        if (n->init)
+            collectAssigned(*n->init, names);
+    }
+    else if (auto *n = std::get_if<ExprStmt>(&s.node))
+        collectAssigned(*n->expr, names);
+    else if (auto *n = std::get_if<If>(&s.node))
+    {
+        for (const IfBranch &branch : n->branches)
+        {
+            collectAssigned(*branch.cond, names);
+            collectAssigned(branch.body, names);
+        }
+        if (n->otherwise)
+            collectAssigned(*n->otherwise, names);
+    }
+    else if (auto *n = std::get_if<While>(&s.node))
+    {
+        collectAssigned(*n->cond, names);
+        collectAssigned(n->body, names);
+    }
+    else if (auto *n = std::get_if<For>(&s.node))
+    {
+        if (n->init)
+            collectAssigned(*n->init, names);
+        if (n->cond)
+            collectAssigned(*n->cond, names);
+        if (n->step)
+            collectAssigned(*n->step, names);
+        collectAssigned(n->body, names);
+    }
+    else if (auto *n = std::get_if<Return>(&s.node))
+    {
+        if (n->value)
+            collectAssigned(*n->value, names);
+    }
+    else if (auto *n = std::get_if<Throw>(&s.node))
+        collectAssigned(*n->value, names);
+    else if (auto *n = std::get_if<Switch>(&s.node))
+    {
+        collectAssigned(*n->subject, names);
+        for (const SwitchArm &arm : n->arms)
+        {
+            for (const ExprPtr &pattern : arm.patterns)
+                collectAssigned(*pattern, names);
+            collectAssigned(arm.body, names);
+        }
+    }
+    else if (auto *n = std::get_if<Try>(&s.node))
+    {
+        collectAssigned(n->body, names);
+        for (const CatchClause &clause : n->handlers)
+            collectAssigned(clause.body, names);
+        if (n->finallyBody)
+            collectAssigned(*n->finallyBody, names);
+    }
+    else if (auto *n = std::get_if<Block>(&s.node))
+        collectAssigned(*n, names);
+}
+
+bool leaves(const Block &block);
+
+// The statement never continues with the next one: it returns, throws, breaks or continues on every path.
+bool leaves(const Stmt &s)
+{
+    if (std::holds_alternative<Return>(s.node) || std::holds_alternative<Throw>(s.node) ||
+        std::holds_alternative<Break>(s.node) || std::holds_alternative<Continue>(s.node))
+        return true;
+    if (auto *block = std::get_if<Block>(&s.node))
+        return leaves(*block);
+    if (auto *branch = std::get_if<If>(&s.node))
+    {
+        if (!branch->otherwise || !leaves(*branch->otherwise))
+            return false;
+        for (const IfBranch &b : branch->branches)
+            if (!leaves(b.body))
+                return false;
+        return true;
+    }
+    return false;
+}
+
+bool leaves(const Block &block)
+{
+    for (const StmtPtr &s : block.stmts)
+        if (leaves(*s))
+            return true;
+    return false;
 }
 
 Type arithmetic(Type l, Type r)
@@ -200,7 +357,9 @@ class Analyzer
     };
     int loopDepth_ = 0;
     int finallyDepth_ = 0;
-    std::optional<Type> currentRet_;     // set while checking a function body
+    std::optional<Type> currentRet_;           // set while checking a function body
+    std::unordered_set<std::string> narrowed_; // variables known not to be null at this point
+    bool inFunction_ = false;
     const Expr *allowedSuper_ = nullptr; // the super(...) call that opens the constructor being checked
     std::string currentClass_;           // program-wide name of the class whose method is being checked, or empty
 
@@ -242,8 +401,87 @@ class Analyzer
         return false;
     }
 
+    // A class value has no default: without a value it would be null.
+    static bool startsNull(const Type &type)
+    {
+        if (type.kind == TypeKind::Class)
+            return !type.nullable;
+        return type.kind == TypeKind::Array && !type.nullable && startsNull(*type.elem);
+    }
+
+    static std::string mayBeNull(const Type &type, const std::string &what)
+    {
+        return "cannot " + what + " of " + quote(type) +
+               ", it may be null: use '?.', '\?\?' or check it with '!= null' first";
+    }
+
+    bool isGlobalName(const std::string &name) const { return !scopes_.empty() && scopes_[0].count(name); }
+
+    // A global can only be narrowed in the top-level code, where a call is the only way it could change.
+    void narrow(const std::string &name)
+    {
+        const Type *type = find(name);
+        const Symbol *symbol = findSymbol(name);
+        if (type && type->nullable && symbol->symbol.empty() && (!isGlobalName(name) || !inFunction_))
+            narrowed_.insert(name);
+    }
+
+    void dropNarrowedGlobals()
+    {
+        for (auto it = narrowed_.begin(); it != narrowed_.end();)
+            it = isGlobalName(*it) ? narrowed_.erase(it) : std::next(it);
+    }
+
+    static const Expr *nullTested(const Expr &e)
+    {
+        auto *b = std::get_if<Binary>(&e.node);
+        if (!b || (b->op != TokenKind::Eq && b->op != TokenKind::NotEq))
+            return nullptr;
+        if (std::holds_alternative<NullLit>(b->rhs->node))
+            return b->lhs.get();
+        return std::holds_alternative<NullLit>(b->lhs->node) ? b->rhs.get() : nullptr;
+    }
+
+    // Variables that cannot be null when `cond` has the given value.
+    void factsOf(const Expr &cond, bool whenTrue, std::vector<std::string> &out) const
+    {
+        if (auto *u = std::get_if<Unary>(&cond.node); u && u->op == TokenKind::Bang)
+            return factsOf(*u->operand, !whenTrue, out);
+        auto *b = std::get_if<Binary>(&cond.node);
+        if (!b)
+            return;
+        if ((b->op == TokenKind::AndAnd && whenTrue) || (b->op == TokenKind::OrOr && !whenTrue))
+        {
+            factsOf(*b->lhs, whenTrue, out);
+            factsOf(*b->rhs, whenTrue, out);
+            return;
+        }
+        const Expr *tested = nullTested(cond);
+        if (!tested || (b->op == TokenKind::NotEq) != whenTrue)
+            return;
+        if (auto *id = std::get_if<Ident>(&tested->node))
+            out.push_back(id->name);
+    }
+
+    void assume(const Expr &cond, bool whenTrue)
+    {
+        std::vector<std::string> names;
+        factsOf(cond, whenTrue, names);
+        for (const std::string &name : names)
+            narrow(name);
+    }
+
+    void forget(const Stmt &s)
+    {
+        std::unordered_set<std::string> names;
+        collectAssigned(s, names);
+        for (const std::string &name : names)
+            narrowed_.erase(name);
+    }
+
     void declareVar(const std::string &name, Type type, const Stmt &at, bool isConst = false)
     {
+        narrowed_.erase(name);
         if (name == "this")
             error(at, "'this' is reserved");
         else if (find(name))
@@ -279,7 +517,8 @@ class Analyzer
             return true;
         if (auto en = visibleEnums_.find(type.name); en != visibleEnums_.end())
         {
-            type = Type::enumType(en->second);
+            bool nullable = type.nullable;
+            type = Type::enumType(en->second).withNullable(nullable);
             return true;
         }
         auto visible = visibleClasses_.find(type.name);
@@ -336,8 +575,8 @@ class Analyzer
 
     bool assignable(const Type &to, const Type &from) const
     {
-        return basicAssignable(to, from) ||
-               (to.kind == TypeKind::Class && from.kind == TypeKind::Class && isSubtype(from.name, to.name));
+        return basicAssignable(to, from) || (to.kind == TypeKind::Class && from.kind == TypeKind::Class &&
+                                             (to.nullable || !from.nullable) && isSubtype(from.name, to.name));
     }
 
     // A class is a subtype of itself, of every class it extends and of every interface any of them implements.
@@ -363,6 +602,23 @@ class Analyzer
         const Param *field = nullptr;
         std::string owner;
     };
+
+    // Fields of class type that are not nullable have no default. `forConstructor` stops at the first base class that
+    // has its own constructor, because that constructor is responsible for its fields.
+    std::vector<const Param *> fieldsNeedingValue(const std::string &className, bool forConstructor) const
+    {
+        std::vector<const Param *> result;
+        for (std::string owner = className; !owner.empty(); owner = classes_.at(owner).base)
+        {
+            const ClassInfo &info = classes_.at(owner);
+            if (forConstructor && owner != className && info.hasConstructor)
+                break;
+            for (const Param &field : info.fields)
+                if (startsNull(field.type))
+                    result.push_back(&field);
+        }
+        return result;
+    }
 
     FieldRef findField(const std::string &className, const std::string &name) const
     {
@@ -688,30 +944,52 @@ class Analyzer
             return;
         }
         resolveType(n.type, s);
+        bool nonNullInit = false;
         if (n.init)
         {
             Type init = valueOf(*n.init, &n.type);
             if (init != Type::Error && !assignable(n.type, init))
                 error(*n.init, "cannot assign " + quote(init) + " to '" + n.name + "' of type " + quote(n.type));
+            nonNullInit = init != Type::Error && init.kind != TypeKind::Null && !init.nullable;
         }
+        else if (startsNull(n.type))
+            error(s, "'" + n.name + "' must be given a value: " +
+                         (n.type.kind == TypeKind::Class
+                              ? typeName(n.type) + " cannot be null, write " + typeName(n.type) + "? or add '= ...'"
+                              : "its elements would start as null, write the element type "
+                                "with a '?' or add '= ...'"));
         declareVar(n.name, n.type, s, n.isConst);
+        if (nonNullInit)
+            narrow(n.name);
     }
 
     void check(ExprStmt &n, const Stmt &) { checkExpr(*n.expr); }
 
-    void check(If &n, const Stmt &)
+    void check(If &n, const Stmt &s)
     {
+        auto before = narrowed_;
         for (IfBranch &branch : n.branches)
         {
             checkCondition(*branch.cond);
+            auto atBranch = narrowed_;
+            assume(*branch.cond, true);
             checkBlock(branch.body);
+            narrowed_ = atBranch;
+            assume(*branch.cond, false);
         }
         if (n.otherwise)
             checkBlock(*n.otherwise);
+        narrowed_ = before;
+        forget(s);
+        if (n.branches.size() == 1 && leaves(n.branches[0].body))
+            assume(*n.branches[0].cond, false);
+        else if (n.branches.size() == 1 && n.otherwise && leaves(*n.otherwise))
+            assume(*n.branches[0].cond, true);
     }
 
-    void check(Switch &n, const Stmt &)
+    void check(Switch &n, const Stmt &s)
     {
+        auto before = narrowed_;
         Type subject = valueOf(*n.subject);
         bool usable = subject == Type::Int || subject == Type::Char || subject == Type::String ||
                       subject == Type::Bool || subject.kind == TypeKind::Enum;
@@ -737,8 +1015,11 @@ class Analyzer
                 if (!key.empty() && !covered.insert(key).second)
                     error(*pattern, "this pattern is already handled by an earlier arm");
             }
+            narrowed_ = before;
             checkBlock(arm.body);
         }
+        narrowed_ = before;
+        forget(s);
         n.exhaustive = hasElse;
         if (subject.kind == TypeKind::Enum && !hasElse)
         {
@@ -771,26 +1052,35 @@ class Analyzer
         return "";
     }
 
-    void check(While &n, const Stmt &)
+    void check(While &n, const Stmt &s)
     {
+        forget(s); // the body runs again after it has assigned
         checkCondition(*n.cond);
+        auto atLoop = narrowed_;
+        assume(*n.cond, true);
         ++loopDepth_;
         checkBlock(n.body);
         --loopDepth_;
+        narrowed_ = atLoop;
     }
 
-    void check(For &n, const Stmt &)
+    void check(For &n, const Stmt &s)
     {
         scopes_.emplace_back();
         if (n.init)
             checkStmt(*n.init);
+        forget(s);
         if (n.cond)
             checkCondition(*n.cond);
         if (n.step)
             checkExpr(*n.step);
+        auto atLoop = narrowed_;
+        if (n.cond)
+            assume(*n.cond, true);
         ++loopDepth_;
         checkBlock(n.body);
         --loopDepth_;
+        narrowed_ = atLoop;
         scopes_.pop_back();
     }
 
@@ -811,11 +1101,20 @@ class Analyzer
         Type value = valueOf(*n.value);
         if (value != Type::Error && value != Type::String && value.kind != TypeKind::Class)
             error(*n.value, "'throw' needs a 'string' or an object but got " + quote(value));
+        else if (value.nullable)
+            error(*n.value, "cannot throw " + quote(value) + ", it may be null");
     }
 
     void check(Try &n, const Stmt &s)
     {
+        auto before = narrowed_;
         checkBlock(n.body);
+        narrowed_ = before;
+        std::unordered_set<std::string> assignedInTry;
+        collectAssigned(n.body, assignedInTry);
+        for (const std::string &name : assignedInTry)
+            narrowed_.erase(name);
+        auto atHandlers = narrowed_;
         std::vector<Type> handled;
         for (CatchClause &clause : n.handlers)
         {
@@ -834,9 +1133,12 @@ class Analyzer
             }
             scopes_.emplace_back();
             declareVar(clause.name, clause.type, s);
+            narrowed_ = atHandlers;
             checkBlock(clause.body);
             scopes_.pop_back();
         }
+        narrowed_ = before;
+        forget(s);
         if (n.finallyBody)
         {
             int savedLoops = loopDepth_;
@@ -899,6 +1201,12 @@ class Analyzer
             allowedSuper_ = callsSuper ? std::get<ExprStmt>(ctor.body.stmts[0]->node).expr.get() : nullptr;
             checkFunction(ctor, s, &self);
             allowedSuper_ = nullptr;
+            std::unordered_set<std::string> assigned;
+            collectAssigned(ctor.body, assigned);
+            for (const Param *field : fieldsNeedingValue(self.name, true))
+                if (!assigned.count("this." + field->name))
+                    error(s, "the constructor of '" + n.name + "' must set the field '" + field->name + "', " +
+                                 typeName(field->type) + " cannot be null");
         }
         for (FuncDecl &method : n.methods)
             checkFunction(method, s, &self);
@@ -912,6 +1220,9 @@ class Analyzer
         if (n.isExtern)
             return;
         currentRet_ = n.ret;
+        auto savedNarrowed = std::move(narrowed_);
+        narrowed_.clear();
+        inFunction_ = true;
         scopes_.emplace_back();
         if (self)
             scopes_.back()["this"] = {*self, true, ""};
@@ -920,6 +1231,8 @@ class Analyzer
         for (StmtPtr &stmt : n.body.stmts)
             checkStmt(*stmt);
         scopes_.pop_back();
+        narrowed_ = std::move(savedNarrowed);
+        inFunction_ = false;
         currentRet_.reset();
         if (n.ret != Type::Void && !returns(n.body))
             error(s, "function '" + n.name + "' might not return a value");
@@ -964,16 +1277,32 @@ class Analyzer
                   "cannot print a value of type " + quote(slot->type) + ": add 'public func toString() -> string'");
             return;
         }
+        bool nullable = slot->type.nullable;
         auto call = std::make_unique<Expr>();
         call->line = slot->line;
         call->col = slot->col;
-        call->type = Type::String;
+        call->type = nullable ? Type::String.withNullable(true) : Type::String;
         Call node;
         node.callee = "toString";
         node.method = true;
+        node.optional = nullable;
         node.args.push_back(std::move(slot));
         call->node = std::move(node);
         slot = std::move(call);
+        if (nullable)
+        {
+            auto fallback = std::make_unique<Expr>();
+            fallback->line = slot->line;
+            fallback->col = slot->col;
+            fallback->type = Type::String;
+            fallback->node = StringLit{"null"};
+            auto both = std::make_unique<Expr>();
+            both->line = slot->line;
+            both->col = slot->col;
+            both->type = Type::String;
+            both->node = Binary{TokenKind::QuestionQuestion, std::move(slot), std::move(fallback)};
+            slot = std::move(both);
+        }
     }
 
     Type infer(Template &n, const Expr &)
@@ -1024,13 +1353,23 @@ class Analyzer
             error(e, "cannot read the field '" + n.name + "' of a value of type " + quote(base));
             return Type::Error;
         }
+        if (base.nullable && !n.optional)
+        {
+            error(e, mayBeNull(base, "read the field '" + n.name + "'"));
+            return Type::Error;
+        }
+        if (!base.nullable && n.optional)
+        {
+            error(e, "'?.' is not needed here: " + quote(base) + " is never null, write '.'");
+            return Type::Error;
+        }
         FieldRef found = findField(base.name, n.name);
         if (found.field)
         {
             if (!allowed(found.field->access, found.owner))
                 error(e, "the field '" + n.name + "' of '" + shortName(found.owner) + "' is " +
                              accessName(found.field->access));
-            return found.field->type;
+            return n.optional ? found.field->type.withNullable(true) : found.field->type;
         }
         error(e, findMethod(base.name, n.name).info
                      ? "'" + n.name + "' is a method, call it as " + n.name + "(...)"
@@ -1082,6 +1421,10 @@ class Analyzer
                 error(*init.value, "cannot assign " + quote(value) + " to the field '" + init.name + "' of type " +
                                        quote(field->type));
         }
+        for (const Param *field : fieldsNeedingValue(n.name, false))
+            if (!seen.count(field->name))
+                error(e, "the field '" + field->name + "' needs a value: " + typeName(field->type) +
+                             " cannot be null, or declare it as " + typeName(field->type) + "?");
         return Type::classType(n.name);
     }
 
@@ -1167,7 +1510,9 @@ class Analyzer
         const Type *type = variable(n.name, e);
         if (const Symbol *symbol = type ? findSymbol(n.name) : nullptr)
             n.symbol = symbol->symbol;
-        return type ? *type : Type::Error;
+        if (!type)
+            return Type::Error;
+        return type->nullable && narrowed_.count(n.name) ? type->withNullable(false) : *type;
     }
 
     Type infer(Unary &n, const Expr &e)
@@ -1187,9 +1532,51 @@ class Analyzer
     Type infer(Binary &n, const Expr &e)
     {
         Type l = valueOf(*n.lhs);
-        Type r = valueOf(*n.rhs);
+        auto atRight = narrowed_;
+        if (n.op == TokenKind::AndAnd || n.op == TokenKind::OrOr)
+            assume(*n.lhs, n.op == TokenKind::AndAnd);
+        Type r = valueOf(*n.rhs, n.op == TokenKind::QuestionQuestion && l.nullable ? &l : nullptr);
+        narrowed_ = atRight;
         if (l == Type::Error || r == Type::Error)
             return Type::Error;
+        if (n.op == TokenKind::QuestionQuestion)
+        {
+            Type base = l.withNullable(false);
+            auto *id = std::get_if<Ident>(&n.lhs->node);
+            if (!l.nullable && !(id && narrowed_.count(id->name)))
+                error(e, "'\?\?' is not needed here: " + quote(l) + " is never null");
+            else if (!l.nullable)
+                return l;
+            else if (assignable(base, r))
+                return base;
+            else if (assignable(l, r))
+                return l;
+            else
+                error(e, "the right side of '\?\?' must be " + quote(base) + " but is " + quote(r));
+            return Type::Error;
+        }
+        if (n.op == TokenKind::Eq || n.op == TokenKind::NotEq)
+        {
+            bool leftNull = l.kind == TypeKind::Null, rightNull = r.kind == TypeKind::Null;
+            if (leftNull || rightNull)
+            {
+                const Type &other = leftNull ? r : l;
+                const Expr &otherExpr = leftNull ? *n.rhs : *n.lhs;
+                auto *id = std::get_if<Ident>(&otherExpr.node);
+                bool narrowedHere = id && narrowed_.count(id->name);
+                if (!other.nullable && other.kind != TypeKind::Null && !narrowedHere)
+                {
+                    error(e, "this value can never be null, it is " + quote(other));
+                    return Type::Error;
+                }
+                return Type::Bool;
+            }
+            if (l.nullable || r.nullable)
+            {
+                error(e, "a nullable value can only be compared with null; check it first or use '\?\?'");
+                return Type::Error;
+            }
+        }
         bool numeric = isNumeric(l) && isNumeric(r);
         switch (n.op)
         {
@@ -1266,6 +1653,11 @@ class Analyzer
             error(*n.index, "index must be 'int' but is " + quote(index));
         if (base == Type::Error)
             return Type::Error;
+        if (base.nullable)
+        {
+            error(e, mayBeNull(base, "index a value"));
+            return Type::Error;
+        }
         if (base == Type::String)
             return Type::Char;
         if (base.kind == TypeKind::Array || base.kind == TypeKind::List)
@@ -1300,7 +1692,7 @@ class Analyzer
                 error(*x, "element must be " + quote(*elem) + " but is " + quote(t));
         }
         if (fixed)
-            return *expected;
+            return expected->withNullable(false);
         if (!elem)
         {
             error(e, "cannot tell the element type of an empty list here; write it as a typed declaration, "
@@ -1313,9 +1705,18 @@ class Analyzer
     Type infer(Assign &n, const Expr &e)
     {
         Type target = checkExpr(*n.target);
+        auto *name = std::get_if<Ident>(&n.target->node);
+        if (name && find(name->name))
+            n.target->type = target = *find(name->name); // a narrowed variable may be assigned null again
         Type value = valueOf(*n.value, n.op == TokenKind::Assign ? &target : nullptr);
         if (target == Type::Error || value == Type::Error || !writable(*n.target))
             return Type::Error;
+        if (name && n.op == TokenKind::Assign)
+        {
+            narrowed_.erase(name->name);
+            if (value.kind != TypeKind::Null && !value.nullable)
+                narrow(name->name);
+        }
         if (n.op == TokenKind::Assign)
         {
             if (!assignable(target, value))
@@ -1351,14 +1752,25 @@ class Analyzer
         static const std::unordered_map<std::string, size_t> arity = {
             {"toString", 1}, {"len", 1}, {"push", 2}, {"pop", 1}};
         if (n.callee == "print" || n.callee == "toString")
+        {
             for (size_t i = 0; i < args.size(); ++i)
+            {
                 if (args[i].kind == TypeKind::Class)
                 {
                     objectToText(n.args[i]);
                     args[i] = Type::String;
                 }
                 else if (args[i] != Type::Error && !printable(args[i]))
+                {
                     error(*n.args[i], "cannot print a value of type " + quote(args[i]));
+                }
+            }
+        }
+        else if (!args.empty() && args[0].nullable)
+        {
+            error(*n.args[0], mayBeNull(args[0], "use '" + n.callee + "' on a value"));
+            return Type::Error;
+        }
         auto required = arity.find(n.callee);
         if (required != arity.end() && args.size() != required->second)
         {
@@ -1421,6 +1833,14 @@ class Analyzer
 
     Type infer(Call &n, const Expr &e)
     {
+        Type result = inferCall(n, e);
+        if (!n.method && !builtins_.count(n.callee))
+            dropNarrowedGlobals(); // the function may have assigned any global
+        return result;
+    }
+
+    Type inferCall(Call &n, const Expr &e)
+    {
         static const std::unordered_set<std::string> methods = {"len", "push", "pop"};
         std::optional<Type> receiver;
         if (n.method)
@@ -1434,7 +1854,31 @@ class Analyzer
             }
             receiver = valueOf(*n.args[0]);
             if (receiver->kind == TypeKind::Class)
-                return inferMethodCall(n, e, n.isSuper ? classes_.at(currentClass_).base : receiver->name);
+            {
+                if (receiver->nullable && !n.optional)
+                {
+                    for (size_t i = 1; i < n.args.size(); ++i)
+                        checkExpr(*n.args[i]);
+                    error(e, mayBeNull(*receiver, "call '" + n.callee + "'"));
+                    return Type::Error;
+                }
+                if (!receiver->nullable && n.optional)
+                {
+                    error(e, "'?.' is not needed here: " + quote(*receiver) + " is never null, write '.'");
+                    return Type::Error;
+                }
+                Type result = inferMethodCall(n, e, n.isSuper ? classes_.at(currentClass_).base : receiver->name);
+                return n.optional && result != Type::Void && result != Type::Error ? result.withNullable(true) : result;
+            }
+            if (n.optional)
+            {
+                bool textOrList = receiver->kind == TypeKind::String || receiver->kind == TypeKind::Array ||
+                                  receiver->kind == TypeKind::List;
+                if (n.callee == "len" && receiver->nullable && textOrList && n.args.size() == 1)
+                    return Type::Int.withNullable(true);
+                error(e, "'?.' works on objects, and on len() of a nullable string or list");
+                return Type::Error;
+            }
         }
         if (n.method != (methods.count(n.callee) > 0))
         {

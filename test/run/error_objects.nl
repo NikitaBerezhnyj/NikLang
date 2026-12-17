@@ -54,6 +54,4 @@ func rethrow() {
 }
 try { rethrow(); } catch (IoError e) { print("got ", e.code); }
 
-AppError missing;
-try { throw missing; } catch (string e) { print("null: ", e); }
 throw new ParseError("fatal");

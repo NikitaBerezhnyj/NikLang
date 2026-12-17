@@ -38,7 +38,7 @@ print(s.speak());
 Named nm = zoo[1];
 print(nm.name());
 Animal a = new Dog("Fido", 7);
-print(a.legCount(), " ", a == zoo[1], " ", a != null);
+print(a.legCount(), " ", a == zoo[1]);
 Dog d = new Dog("Max", 1);
 print(d.trick(), " ", d.speak());
 

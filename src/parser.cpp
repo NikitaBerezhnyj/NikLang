@@ -221,7 +221,8 @@ class Parser
         }
         for (size_t i = dimensions.size(); i-- > 0;)
         {
-            type = dimensions[i].first ? Type::array(std::move(type), dimensions[i].first) : Type::list(std::move(type));
+            type =
+                dimensions[i].first ? Type::array(std::move(type), dimensions[i].first) : Type::list(std::move(type));
             type.nullable = dimensions[i].second;
         }
         return type;

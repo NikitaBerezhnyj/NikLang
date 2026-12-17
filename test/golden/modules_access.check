@@ -6,4 +6,5 @@ test/modules/access/main.nl:7:1: error: function 'shown' is already declared
 test/modules/access/main.nl:4:1: error: cannot assign to the constant 'LIMIT'
 test/modules/access/main.nl:6:21: error: undeclared variable 'counter'
 test/modules/access/main.nl:8:1: error: unknown type 'Hidden'
+test/modules/access/main.nl:8:1: error: 'h' must be given a value: Hidden cannot be null, write Hidden? or add '= ...'
 test/modules/access/main.nl:9:7: error: undeclared function 'secret'

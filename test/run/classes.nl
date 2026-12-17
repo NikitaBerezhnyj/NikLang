@@ -10,13 +10,13 @@ class Point {
 class Person {
     public string name;
     public int[] scores;
-    public Point home;
+    public Point? home;
     public func describe() -> string { return `${this.name} has ${this.scores.len()} scores`; }
 }
 
 class Node {
     public int value;
-    public Node next;
+    public Node? next;
 }
 
 Point p = Point { x: 3, y: 4 };
@@ -39,18 +39,20 @@ print(nobody.describe());
 Point[] points = [p, Point { x: 1, y: 2 }];
 points[1].x = 50;
 print(points[1].x, " ", points.len());
-Point[2] fixed;
-print(fixed[0] == null, " ", p == q, " ", p == points[1], " ", p != null);
+Point?[2] fixed;
+print(fixed[0] == null, " ", p == q, " ", p == points[1]);
 
 Node list = Node { value: 1, next: Node { value: 2, next: Node { value: 3 } } };
 int total = 0;
-Node cursor = list;
+Node? cursor = list;
 while (cursor != null) { total += cursor.value; cursor = cursor.next; }
 print("total ", total);
 
-try { print(list.next.next.next.value); } catch (string e) { print("caught ", e); }
-try { nobody.home.moveBy(1); } catch (string e) { print("caught ", e); }
-try { Point missing; print(missing.x); } catch (string e) { print("caught ", e); }
+try { print(list.next?.next?.next?.value ?? -1); } catch (string e) { print("caught ", e); }
+nobody.home?.moveBy(1);
+print("after null call");
+Point? missing = null;
+print(missing?.x ?? 0.5);
 const Point fixedRef = p;
 fixedRef.x = 1;
 print(fixedRef.x, " ", p.x);
