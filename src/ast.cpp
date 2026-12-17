@@ -338,6 +338,10 @@ class Printer
         for (const Param &field : n.fields)
             line(d + 1) << "field " << accessName(field.access) << (field.isFinal ? " final " : " ")
                         << typeName(field.type) << ' ' << field.name << '\n';
+        for (const StaticField &field : n.staticFields)
+            line(d + 1) << "static field " << accessName(field.field.access) << (field.field.isFinal ? " final " : " ")
+                        << typeName(field.field.type) << ' ' << field.field.name
+                        << (field.init ? " = " + str(*field.init) : "") << '\n';
         for (const FuncDecl &ctor : n.constructors)
             print(ctor, d + 1);
         for (const FuncDecl &method : n.methods)
@@ -346,7 +350,7 @@ class Printer
     void print(const FuncDecl &n, int d, bool showAbstract = true)
     {
         line(d) << (n.exported ? "export " : "") << (n.isExtern ? "extern " : "") << (n.isOverride ? "override " : "")
-                << (n.isFinal ? "final " : "") << (n.isAbstract && showAbstract ? "abstract " : "") << "func " << n.name << '(';
+                << (n.isStatic ? "static " : "") << (n.isFinal ? "final " : "") << (n.isAbstract && showAbstract ? "abstract " : "") << "func " << n.name << '(';
         for (size_t i = 0; i < n.params.size(); ++i)
             out_ << (i ? ", " : "") << typeName(n.params[i].type) << ' ' << n.params[i].name;
         out_ << ") -> " << typeName(n.ret) << '\n';

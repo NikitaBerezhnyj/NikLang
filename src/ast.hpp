@@ -132,6 +132,7 @@ struct Member // a field read or write: base.name
     std::string name;
     int enumValue = -1;    // set by sema when this is Color.Red: the number of the name
     bool optional = false; // base?.name: null when the base is null
+    std::string staticSymbol; // set by sema when this is Class.field of a static field: its program-wide name
 };
 struct FieldInit
 {
@@ -275,13 +276,21 @@ struct FuncDecl
     Access access = Access::Private; // methods only
     bool isOverride = false;
     bool isFinal = false;    // cannot be overridden
+    bool isStatic = false;   // belongs to the class: called as Class.name(...), has no `this`
     bool isAbstract = false; // an interface or abstract class method: a signature without a body
+};
+
+struct StaticField // static int count = 0;  one variable shared by the class, read as Class.count
+{
+    Param field;
+    ExprPtr init; // null means the zero value of the type
 };
 
 struct ClassDecl
 {
     std::string name;
     std::vector<Param> fields;
+    std::vector<StaticField> staticFields;
     std::vector<FuncDecl> methods;
     std::vector<FuncDecl> constructors;  // chosen by the types of the arguments
     std::string base;                    // `extends`, program-wide after sema

@@ -473,10 +473,12 @@ class Parser
                 access = Access::Protected;
             else
                 match(TokenKind::KwPrivate);
-            bool isOverride = false, isFinal = false, isAbstract = false;
+            bool isOverride = false, isFinal = false, isAbstract = false, isStatic = false;
             for (;;)
             {
-                if (match(TokenKind::KwOverride))
+                if (match(TokenKind::KwStatic))
+                    isStatic = true;
+                else if (match(TokenKind::KwOverride))
                     isOverride = true;
                 else if (match(TokenKind::KwFinal))
                     isFinal = true;
@@ -489,7 +491,10 @@ class Parser
             {
                 if (isFinal && isAbstract)
                     fail(peek(), "a method cannot be both abstract and final");
+                if (isStatic && (isOverride || isFinal || isAbstract))
+                    fail(peek(), "a static method cannot be override, final or abstract");
                 node.methods.push_back(parseFuncRest(false, isAbstract));
+                node.methods.back().isStatic = isStatic;
                 node.methods.back().access = access;
                 node.methods.back().isOverride = isOverride;
                 node.methods.back().isFinal = isFinal;
@@ -499,8 +504,8 @@ class Parser
                 fail(peek(), "'override' and 'abstract' must be followed by 'func'");
             if (match(TokenKind::KwConstructor))
             {
-                if (isFinal)
-                    fail(peek(), "a constructor cannot be final");
+                if (isFinal || isStatic)
+                    fail(peek(), "a constructor cannot be final or static");
                 FuncDecl ctor;
                 ctor.name = "constructor";
                 ctor.access = access;
@@ -509,7 +514,14 @@ class Parser
                 continue;
             }
             Type type = parseType();
-            node.fields.push_back({type, expect(TokenKind::Identifier, "a field name").text, access, isFinal});
+            Param field{type, expect(TokenKind::Identifier, "a field name").text, access, isFinal};
+            if (isStatic)
+            {
+                ExprPtr init = match(TokenKind::Assign) ? parseExpression() : nullptr;
+                node.staticFields.push_back({std::move(field), std::move(init)});
+            }
+            else
+                node.fields.push_back(std::move(field));
             expect(TokenKind::Semicolon, "';'");
         }
         expect(TokenKind::RBrace, "'}'");

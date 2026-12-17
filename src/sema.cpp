@@ -47,6 +47,8 @@ struct ClassInfo
     bool isInterface = false;
     bool isAbstract = false;
     bool isFinal = false;
+    std::vector<Param> staticFields;
+    std::unordered_set<std::string> staticMethods;
     std::unordered_set<std::string> abstractMethods; // of a class: declared here without a body
     std::unordered_set<std::string> finalMethods;
     bool hasConstructor = false;
@@ -370,6 +372,7 @@ class Analyzer
     bool inFunction_ = false;
     const Expr *allowedSuper_ = nullptr; // the super(...) call that opens the constructor being checked
     bool inConstructor_ = false;
+    std::unordered_set<std::string> finalStatics_; // "Class.field" of every static final field
     std::string currentClass_;           // program-wide name of the class whose method is being checked, or empty
 
     template <class Node> void error(const Node &at, std::string message)
@@ -820,6 +823,8 @@ class Analyzer
                           shortName(info.base) + "' has one");
         for (const FuncDecl &method : cls.methods)
         {
+            if (method.isStatic)
+                continue;
             MethodRef inherited = base ? findMethod(info.base, method.name) : MethodRef{};
             if (base && findField(info.base, method.name).field)
                 error(at, "'" + method.name + "' is both a field and a method of '" + cls.name + "'");
@@ -865,7 +870,7 @@ class Analyzer
             for (const std::string &method : iface.methodOrder)
             {
                 MethodRef impl = findMethod(self, method);
-                if (!impl.info)
+                if (!impl.info || impl.info->staticMethods.count(method))
                     error(at,
                           "class '" + cls.name + "' does not implement '" + method + "' of '" + shortName(name) + "'");
                 else if (!sameSignature(*impl.info, iface, method))
@@ -916,6 +921,23 @@ class Analyzer
             else if (resolveType(field.type, at))
                 info.fields.push_back(field);
         }
+        for (StaticField &item : cls.staticFields)
+        {
+            Param &field = item.field;
+            bool clash = false;
+            for (const Param &seen : info.fields)
+                clash = clash || seen.name == field.name;
+            for (const Param &seen : info.staticFields)
+                clash = clash || seen.name == field.name;
+            if (clash)
+                error(at, "field '" + field.name + "' is declared twice in '" + cls.name + "'");
+            else if (resolveType(field.type, at))
+            {
+                info.staticFields.push_back(field);
+                if (field.isFinal)
+                    finalStatics_.insert(prefix_ + cls.name + "." + field.name);
+            }
+        }
         for (FuncDecl &method : cls.methods)
         {
             if (info.methodReturns.count(method.name))
@@ -939,6 +961,8 @@ class Analyzer
                 info.abstractMethods.insert(method.name);
             if (method.isFinal)
                 info.finalMethods.insert(method.name);
+            if (method.isStatic)
+                info.staticMethods.insert(method.name);
             info.methodOrder.push_back(method.name);
             info.methodReturns.insert({method.name, ok ? method.ret : Type::Error});
         }
@@ -1293,8 +1317,22 @@ class Analyzer
                     error(s, "the constructor of '" + n.name + "' must set the field '" + field->name + "', " +
                                  typeName(field->type) + " cannot be null");
         }
+        for (StaticField &item : n.staticFields)
+        {
+            Param &field = item.field;
+            if (item.init)
+            {
+                Type init = valueOf(*item.init, &field.type);
+                if (init != Type::Error && !assignable(field.type, init))
+                    error(*item.init, "cannot assign " + quote(init) + " to '" + field.name + "' of type " +
+                                          quote(field.type));
+            }
+            else if (startsNull(field.type))
+                error(s, "the static field '" + field.name + "' must be given a value: " + typeName(field.type) +
+                             " cannot be null");
+        }
         for (FuncDecl &method : n.methods)
-            checkFunction(method, s, &self);
+            checkFunction(method, s, method.isStatic ? nullptr : &self);
         currentClass_.clear();
     }
 
@@ -1430,6 +1468,8 @@ class Analyzer
             n.enumValue = static_cast<int>(at - names.begin());
             return Type::enumType(enumName);
         }
+        if (auto *id = std::get_if<Ident>(&n.base->node); id && !find(id->name) && visibleClasses_.count(id->name))
+            return inferStaticField(n, e, visibleClasses_.at(id->name));
         Type base = valueOf(*n.base);
         if (base == Type::Error)
             return Type::Error;
@@ -1460,6 +1500,56 @@ class Analyzer
                      ? "'" + n.name + "' is a method, call it as " + n.name + "(...)"
                      : "class '" + shortName(base.name) + "' has no field '" + n.name + "'");
         return Type::Error;
+    }
+
+    Type inferStaticField(Member &n, const Expr &e, const std::string &className)
+    {
+        for (std::string owner = className; !owner.empty(); owner = classes_.at(owner).base)
+            for (const Param &field : classes_.at(owner).staticFields)
+                if (field.name == n.name)
+                {
+                    if (!allowed(field.access, owner))
+                        error(e, "the static field '" + n.name + "' of '" + shortName(owner) + "' is " +
+                                     accessName(field.access));
+                    n.staticSymbol = owner + "." + n.name;
+                    return field.type;
+                }
+        error(e, "class '" + shortName(className) + "' has no static field '" + n.name + "'");
+        return Type::Error;
+    }
+
+    // Class.name(args): a plain call of a function that belongs to the class, so sema turns it into one.
+    Type inferStaticCall(Call &n, const Expr &e, const std::string &className)
+    {
+        MethodRef found = findMethod(className, n.callee);
+        if (!found.info || !found.info->staticMethods.count(n.callee))
+        {
+            for (size_t i = 1; i < n.args.size(); ++i)
+                valueOf(*n.args[i]);
+            error(e, found.info ? "'" + n.callee + "' is not static, call it on an object"
+                                : "class '" + shortName(className) + "' has no static method '" + n.callee + "'");
+            return Type::Error;
+        }
+        n.args.erase(n.args.begin());
+        n.method = false;
+        n.symbol = found.owner + "." + n.callee;
+        const ClassInfo &info = *found.info;
+        const std::vector<Type> &params = info.methodParams.at(n.callee);
+        if (!allowed(info.methodAccess.at(n.callee), found.owner))
+            error(e, "the method '" + n.callee + "' of '" + shortName(found.owner) + "' is " +
+                         accessName(info.methodAccess.at(n.callee)));
+        std::vector<Type> argTypes;
+        for (size_t i = 0; i < n.args.size(); ++i)
+            argTypes.push_back(valueOf(*n.args[i], i < params.size() ? &params[i] : nullptr));
+        if (argTypes.size() != params.size())
+            error(e, "method '" + n.callee + "' expects " + std::to_string(params.size()) + " argument(s) but got " +
+                         std::to_string(argTypes.size()));
+        else
+            for (size_t i = 0; i < argTypes.size(); ++i)
+                if (argTypes[i] != Type::Error && !assignable(params[i], argTypes[i]))
+                    error(*n.args[i], "argument " + std::to_string(i + 1) + " of '" + n.callee + "' must be " +
+                                          quote(params[i]) + " but is " + quote(argTypes[i]));
+        return info.methodReturns.at(n.callee);
     }
 
     Type infer(ClassLit &n, const Expr &e)
@@ -1781,6 +1871,11 @@ class Analyzer
             error(target, "cannot assign to an enum value");
             return false;
         }
+        if (auto *member = std::get_if<Member>(&target.node); member && finalStatics_.count(member->staticSymbol))
+        {
+            error(target, "the static field '" + member->name + "' is final");
+            return false;
+        }
         if (auto *member = std::get_if<Member>(&target.node); member && member->base->type.kind == TypeKind::Class)
         {
             FieldRef found = findField(member->base->type.name, member->name);
@@ -1968,6 +2063,8 @@ class Analyzer
         }
         const ClassInfo &info = *found.info;
         auto params = info.methodParams.find(n.callee);
+        if (info.staticMethods.count(n.callee))
+            error(e, "'" + n.callee + "' is static, call it as " + shortName(found.owner) + "." + n.callee + "(...)");
         if (n.isSuper)
             n.symbol = found.owner;
         if (n.isSuper && info.abstractMethods.count(n.callee))
@@ -2009,6 +2106,9 @@ class Analyzer
                 error(e, "super can only be used in a method of a class that extends another class");
                 return Type::Error;
             }
+            if (auto *id = std::get_if<Ident>(&n.args[0]->node);
+                id && !n.isSuper && !find(id->name) && visibleClasses_.count(id->name))
+                return inferStaticCall(n, e, visibleClasses_.at(id->name));
             receiver = valueOf(*n.args[0]);
             if (receiver->kind == TypeKind::Class)
             {

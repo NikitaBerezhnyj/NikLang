@@ -298,6 +298,9 @@ class Generator
                 {
                     classes_[mod.prefix + cls->name] = {cls, static_cast<int>(classesByTag_.size())};
                     classesByTag_.push_back(mod.prefix + cls->name);
+                    for (const FuncDecl &method : cls->methods)
+                        if (method.isStatic)
+                            functions_by_symbol_[mod.prefix + cls->name + "." + method.name] = &method;
                 }
                 else if (auto *func = std::get_if<FuncDecl>(&item->node))
                     functions_by_symbol_[mod.prefix + func->name] = func;
@@ -945,9 +948,14 @@ class Generator
         currentClass_ = self.name;
         for (size_t i = 0; i < n.constructors.size(); ++i)
             genFunction(n.constructors[i], prefix_ + n.name + ".constructor." + std::to_string(i), &self);
+        for (const StaticField &item : n.staticFields)
+        {
+            std::string value = item.init ? convert(genExpr(*item.init), item.init->type, item.field.type) : "";
+            declare(n.name + "." + item.field.name, item.field.type, value);
+        }
         for (const FuncDecl &method : n.methods)
             if (!method.isAbstract)
-                genFunction(method, prefix_ + n.name + "." + method.name, &self);
+                genFunction(method, prefix_ + n.name + "." + method.name, method.isStatic ? nullptr : &self);
     }
 
     void genFunction(const FuncDecl &n, const std::string &symbol, const Type *self)
@@ -1105,6 +1113,11 @@ class Generator
 
     std::string fieldAddress(const Member &n)
     {
+        if (!n.staticSymbol.empty())
+        {
+            checkGlobalReady("@nl." + n.staticSymbol, n.name);
+            return "@nl." + n.staticSymbol;
+        }
         std::string object = genExpr(*n.base);
         checkObject(object);
         return emit("getelementptr i8, ptr " + object + ", i64 " +

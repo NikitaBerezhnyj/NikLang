@@ -1,0 +1,6 @@
+test/parser/static_errors.nl:1:29: error: a constructor cannot be final or static
+test/parser/static_errors.nl:1:34: error: expected an expression but found '}'
+test/parser/static_errors.nl:1:36: error: expected an expression but found '}'
+test/parser/static_errors.nl:2:32: error: a static method cannot be override, final or abstract
+test/parser/static_errors.nl:2:38: error: expected an expression but found '}'
+test/parser/static_errors.nl:2:40: error: expected an expression but found '}'

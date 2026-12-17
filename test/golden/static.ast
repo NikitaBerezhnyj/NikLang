@@ -1,0 +1,5 @@
+class P
+  static field public int n = 3
+  static field private final string S = "x"
+  static func f(int a) -> int
+    return a

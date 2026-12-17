@@ -1,0 +1,9 @@
+test/sema/errors_static.nl:1:1: error: the static field 'shared' must be given a value: A cannot be null
+test/sema/errors_static.nl:8:52: error: undeclared variable 'this'
+test/sema/errors_static.nl:11:1: error: the static field 'MAX' is final
+test/sema/errors_static.nl:12:7: error: class 'A' has no static field 'missing'
+test/sema/errors_static.nl:12:18: error: the static field 'hidden' of 'A' is private
+test/sema/errors_static.nl:13:1: error: class 'A' has no static method 'none'
+test/sema/errors_static.nl:14:1: error: 'inst' is not static, call it on an object
+test/sema/errors_static.nl:16:1: error: 'make' is static, call it as A.make(...)
+test/sema/errors_static.nl:17:7: error: class 'A' has no field 'n'
