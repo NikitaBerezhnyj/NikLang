@@ -187,6 +187,8 @@ class Analyzer
         {"print", {{}, Type::Void, true}},
         {"toString", {{}, Type::String, true}},
         {"input", {{}, Type::String}},
+        {"gc", {{}, Type::Void}},
+        {"memoryUsed", {{}, Type::Int}},
         {"toInt", {{Type::String}, Type::Int}},
         {"toFloat", {{Type::String}, Type::Float}},
         {"len", {{}, Type::Int, true}},

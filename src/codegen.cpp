@@ -34,6 +34,10 @@ declare ptr @nl_repeat(ptr, i64)
 @nl_error_tag = external global i64
 @nl_class_names = external global ptr
 declare void @nl_uncaught()
+declare void @nl_gc_init(ptr, ptr, i64)
+declare void @nl_gc()
+declare i64 @nl_memory_used()
+declare ptr @llvm.frameaddress.p0(i32)
 declare ptr @nl_object_new(i64, i64)
 declare ptr @nl_list_new(i64, i64, i64)
 declare ptr @nl_elem(ptr, i64)
@@ -294,6 +298,14 @@ class Generator
         globals_ +=
             "@nl.classnames = private constant [" + std::to_string(classesByTag_.size()) + " x ptr] [" + names + "]\n";
         globalInit_ = "  store ptr @nl.classnames, ptr @nl_class_names\n" + globalInit_;
+        std::string roots;
+        for (const std::string &name : pointerGlobals_)
+            roots += std::string(roots.empty() ? "" : ", ") + "ptr " + name;
+        globals_ +=
+            "@nl.roots = private constant [" + std::to_string(pointerGlobals_.size()) + " x ptr] [" + roots + "]\n";
+        globalInit_ = "  %frame = call ptr @llvm.frameaddress.p0(i32 0)\n  call void @nl_gc_init(ptr %frame, ptr "
+                      "@nl.roots, i64 " +
+                      std::to_string(pointerGlobals_.size()) + ")\n" + globalInit_;
         if (mainFn.propagates)
             mainFn.body += "propagate:\n  call void @nl_uncaught()\n  ret i32 1\n";
 
@@ -328,6 +340,7 @@ class Generator
     std::unordered_map<std::string, std::string> stringIds_;
     std::string strings_;
     std::string globals_;
+    std::vector<std::string> pointerGlobals_; // globals the collector must treat as roots
     std::string globalInit_; // allocates global arrays and lists before the first top-level statement runs
     std::string functions_;
     std::unordered_map<std::string, int> zeroConstructors_;
@@ -520,6 +533,8 @@ class Generator
         {
             ptr = "@nl." + prefix_ + name;
             globals_ += ptr + " = global " + llvmType(type) + " " + staticZero(type) + "\n";
+            if (std::string(llvmType(type)) == "ptr")
+                pointerGlobals_.push_back(ptr);
             if (isAggregate(type))
             {
                 std::string made = "%gi." + std::to_string(globalInits_++);
@@ -1223,6 +1238,13 @@ class Generator
             return genToString(*n.args[0]);
         if (n.callee == "input")
             return emit("call ptr @nl_input()");
+        if (n.callee == "gc")
+        {
+            line("call void @nl_gc()");
+            return "";
+        }
+        if (n.callee == "memoryUsed")
+            return emit("call i64 @nl_memory_used()");
         if (n.callee == "toInt")
             return emitChecked("call i64 @nl_to_int(ptr " + genExpr(*n.args[0]) + ")");
         if (n.callee == "len")

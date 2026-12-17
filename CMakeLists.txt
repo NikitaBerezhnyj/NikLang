@@ -132,3 +132,10 @@ add_golden_test(run_error_objects test/run/error_objects.nl -r test/run/error_ob
 add_golden_test(check_catch test/sema/errors_catch.nl -c test/golden/sema_catch.check)
 add_golden_test(run_modules_cyrillic_paths "test/modules/кирилиця/main.nl" -r "test/modules/кирилиця/main.expected")
 add_golden_test(run_text test/run/text.nl -r test/run/text.expected)
+add_golden_test(run_gc test/run/gc.nl -r test/run/gc.expected)
+
+# The same programs again with a collection before every allocation, which exposes any value the collector forgets.
+foreach(name gc arrays classes inheritance text error_objects try_catch)
+  add_golden_test(stress_${name} test/run/${name}.nl -r test/run/${name}.expected)
+  set_tests_properties(stress_${name} PROPERTIES ENVIRONMENT NL_GC_STRESS=1)
+endforeach()

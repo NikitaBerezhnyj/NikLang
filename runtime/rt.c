@@ -1,4 +1,8 @@
+#ifdef _WIN32
+#define _WIN32_WINNT 0x0602 // GetCurrentThreadStackLimits
+#endif
 #include <errno.h>
+#include <setjmp.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -39,6 +43,8 @@ void nl_uncaught(void)
     nl_uncaught_exit(buffer);
 }
 
+static char *copy_string(const char *text);
+
 // Records a catchable error. The caller returns a harmless dummy value and the generated code branches away.
 static void raise(const char *format, ...)
 {
@@ -48,23 +54,198 @@ static void raise(const char *format, ...)
     vsnprintf(buffer, sizeof buffer, format, args);
     va_end(args);
     nl_error_tag = -1;
-    size_t size = strlen(buffer) + 1;
-    nl_error = malloc(size);
-    if (!nl_error)
-        nl_uncaught_exit("out of memory");
-    memcpy(nl_error, buffer, size);
+    nl_error = copy_string(buffer);
 }
 
 static char dummy_slot[16];
 static char dummy_text[] = "";
 
-// All heap values come from here and are never freed in this version.
+// Garbage collector: mark and sweep, never moves anything. Every heap value is a block with a small header; the
+// roots are the machine stack (scanned conservatively, so a word that points anywhere inside a block keeps it alive),
+// the registers (spilled by setjmp), the program's global variables and the pending error.
+typedef struct Block
+{
+    struct Block *next;
+    size_t size;
+    unsigned char mark;
+    unsigned char refs; // the block may hold pointers to other blocks, so its words are scanned
+} Block;
+
+#define HEADER 32 // sizeof(Block) rounded up so the data stays 16-byte aligned
+#define MIN_THRESHOLD ((size_t)1 << 20)
+
+static Block *blocks;
+static size_t allocated_since_gc;
+static size_t live_bytes;
+static size_t threshold = MIN_THRESHOLD;
+static int gc_stress;
+static char *stack_base;
+static void *const *global_roots;
+static int64_t global_count;
+
+static Block **sorted;
+static size_t sorted_count;
+static Block **mark_stack;
+static size_t mark_count, mark_capacity;
+
+static void *block_data(Block *block)
+{
+    return (char *)block + HEADER;
+}
+
+static int compare_blocks(const void *a, const void *b)
+{
+    uintptr_t x = (uintptr_t)*(Block *const *)a, y = (uintptr_t)*(Block *const *)b;
+    return x < y ? -1 : x > y;
+}
+
+static void scan_word(uintptr_t word)
+{
+    size_t low = 0, high = sorted_count;
+    while (low < high)
+    {
+        size_t middle = (low + high) / 2;
+        if ((uintptr_t)block_data(sorted[middle]) <= word)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    if (low == 0)
+        return;
+    Block *block = sorted[low - 1];
+    if (word >= (uintptr_t)block_data(block) + block->size || block->mark)
+        return;
+    block->mark = 1;
+    if (!block->refs)
+        return;
+    if (mark_count == mark_capacity)
+    {
+        mark_capacity = mark_capacity ? mark_capacity * 2 : 1024;
+        mark_stack = realloc(mark_stack, mark_capacity * sizeof *mark_stack);
+        if (!mark_stack)
+            nl_uncaught_exit("out of memory");
+    }
+    mark_stack[mark_count++] = block;
+}
+
+static void scan_range(const char *from, const char *to)
+{
+    uintptr_t start = ((uintptr_t)from + 7) & ~(uintptr_t)7;
+    for (uintptr_t at = start; at + sizeof(uintptr_t) <= (uintptr_t)to; at += sizeof(uintptr_t))
+        scan_word(*(const uintptr_t *)at);
+}
+
+__attribute__((noinline)) static void scan_stack(void)
+{
+    char marker;
+    scan_range(&marker, stack_base);
+}
+
+static void collect(void)
+{
+    if (!stack_base)
+        return;
+    size_t count = 0;
+    for (Block *block = blocks; block; block = block->next)
+        ++count;
+    sorted = malloc((count + 1) * sizeof *sorted);
+    if (!sorted)
+        return;
+    sorted_count = 0;
+    for (Block *block = blocks; block; block = block->next)
+        sorted[sorted_count++] = block;
+    qsort(sorted, sorted_count, sizeof *sorted, compare_blocks);
+
+    jmp_buf registers;
+    setjmp(registers);
+    scan_stack();
+    for (int64_t i = 0; i < global_count; ++i)
+        scan_word(*(const uintptr_t *)global_roots[i]);
+    scan_word((uintptr_t)nl_error);
+    while (mark_count)
+    {
+        Block *block = mark_stack[--mark_count];
+        scan_range(block_data(block), (char *)block_data(block) + block->size);
+    }
+
+    live_bytes = 0;
+    for (Block **link = &blocks; *link;)
+    {
+        Block *block = *link;
+        if (block->mark)
+        {
+            block->mark = 0;
+            live_bytes += block->size;
+            link = &block->next;
+        }
+        else
+        {
+            *link = block->next;
+            free(block);
+        }
+    }
+    free(sorted);
+    sorted = NULL;
+    allocated_since_gc = 0;
+    threshold = live_bytes > MIN_THRESHOLD ? live_bytes : MIN_THRESHOLD;
+}
+
+// base: the frame address of main, the top of everything the program keeps on the stack (outside Windows).
+void nl_gc_init(char *base, void *const *roots, int64_t count)
+{
+    stack_base = base;
+#ifdef _WIN32
+    // The frame address on Windows x64 can sit below some of main's locals, so scan up to the top of the thread's stack.
+    ULONG_PTR low, high;
+    GetCurrentThreadStackLimits(&low, &high);
+    stack_base = (char *)high;
+#endif
+    global_roots = roots;
+    global_count = count;
+    const char *stress = getenv("NL_GC_STRESS");
+    gc_stress = stress && stress[0] == '1';
+}
+
+void nl_gc(void)
+{
+    collect();
+}
+
+int64_t nl_memory_used(void)
+{
+    return (int64_t)live_bytes + (int64_t)allocated_since_gc;
+}
+
+// All heap values come from here. A block with refs starts zeroed and is scanned for pointers.
+static void *alloc_block(size_t size, int refs)
+{
+    if (gc_stress || allocated_since_gc >= threshold)
+        collect();
+    Block *block = refs ? calloc(1, HEADER + size) : malloc(HEADER + size);
+    if (!block)
+    {
+        collect();
+        block = refs ? calloc(1, HEADER + size) : malloc(HEADER + size);
+    }
+    if (!block)
+        nl_uncaught_exit("out of memory");
+    block->next = blocks;
+    block->size = size;
+    block->mark = 0;
+    block->refs = (unsigned char)refs;
+    blocks = block;
+    allocated_since_gc += size;
+    return block_data(block);
+}
+
 static void *nl_alloc(size_t size)
 {
-    void *memory = malloc(size);
-    if (!memory)
-        nl_uncaught_exit("out of memory");
-    return memory;
+    return alloc_block(size, 0);
+}
+
+static void *nl_alloc_refs(size_t size)
+{
+    return alloc_block(size, 1);
 }
 
 static char *copy_string(const char *text)
@@ -362,14 +543,20 @@ typedef struct
     char *data;
 } NlList;
 
+// Strings and nested lists hold pointers, the other element kinds are plain numbers.
+static char *list_data_alloc(int64_t kind, size_t size)
+{
+    return kind >= 4 ? nl_alloc_refs(size) : nl_alloc(size);
+}
+
 NlList *nl_list_new(int64_t length, int64_t elem_size, int64_t kind)
 {
-    NlList *list = nl_alloc(sizeof *list);
+    NlList *list = nl_alloc_refs(sizeof *list);
     list->length = length;
     list->capacity = length;
     list->elem_size = elem_size;
     list->kind = kind;
-    list->data = nl_alloc((size_t)(length * elem_size) + 1);
+    list->data = list_data_alloc(kind, (size_t)(length * elem_size) + 1);
     memset(list->data, 0, (size_t)(length * elem_size) + 1);
     return list;
 }
@@ -394,7 +581,7 @@ void *nl_list_push(NlList *list)
     if (list->length == list->capacity)
     {
         int64_t capacity = list->capacity ? list->capacity * 2 : 4;
-        char *data = nl_alloc((size_t)(capacity * list->elem_size));
+        char *data = list_data_alloc(list->kind, (size_t)(capacity * list->elem_size));
         memcpy(data, list->data, (size_t)(list->length * list->elem_size));
         list->data = data;
         list->capacity = capacity;
@@ -493,7 +680,7 @@ char *nl_list_to_str(const NlList *list)
 // An object is a type tag followed by 8-byte field slots, all zero until the compiled code fills them.
 void *nl_object_new(int64_t size, int64_t tag)
 {
-    int64_t *object = nl_alloc((size_t)size);
+    int64_t *object = nl_alloc_refs((size_t)size);
     memset(object, 0, (size_t)size);
     object[0] = tag;
     return object;
