@@ -11,6 +11,7 @@
 #include <windows.h>
 #else
 #include <sys/wait.h>
+#include <unistd.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -104,6 +105,15 @@ fs::path buildDirectory()
     return dir;
 }
 
+unsigned long processId()
+{
+#ifdef _WIN32
+    return GetCurrentProcessId();
+#else
+    return static_cast<unsigned long>(getpid());
+#endif
+}
+
 } // namespace
 
 fs::path temporaryExecutable(const std::string &name)
@@ -121,7 +131,7 @@ fs::path temporaryExecutable(const std::string &name)
 bool buildExecutable(const std::string &ir, const fs::path &exe)
 {
     fs::path dir = buildDirectory();
-    std::string stem = "niklang_build_" + std::to_string(std::rand());
+    std::string stem = "niklang_build_" + std::to_string(processId());
     fs::path ll = dir / pathFromUtf8(stem + ".ll");
     fs::path obj = dir / pathFromUtf8(stem + ".o");
     fs::path rt = dir / pathFromUtf8(stem + ".rt.c");
