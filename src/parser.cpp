@@ -17,7 +17,7 @@ struct InfixInfo
     bool rightAssoc;
 };
 
-constexpr int UnaryBp = 8;
+constexpr int UnaryBp = 9;
 
 std::optional<InfixInfo> infixInfo(TokenKind kind)
 {
@@ -29,25 +29,27 @@ std::optional<InfixInfo> infixInfo(TokenKind kind)
     case TokenKind::StarAssign:
     case TokenKind::SlashAssign:
         return InfixInfo{1, true};
+    case TokenKind::QuestionQuestion:
+        return InfixInfo{2, true};
     case TokenKind::OrOr:
-        return InfixInfo{2, false};
-    case TokenKind::AndAnd:
         return InfixInfo{3, false};
+    case TokenKind::AndAnd:
+        return InfixInfo{4, false};
     case TokenKind::Eq:
     case TokenKind::NotEq:
-        return InfixInfo{4, false};
+        return InfixInfo{5, false};
     case TokenKind::Lt:
     case TokenKind::Gt:
     case TokenKind::Le:
     case TokenKind::Ge:
-        return InfixInfo{5, false};
+        return InfixInfo{6, false};
     case TokenKind::Plus:
     case TokenKind::Minus:
-        return InfixInfo{6, false};
+        return InfixInfo{7, false};
     case TokenKind::Star:
     case TokenKind::Slash:
     case TokenKind::Percent:
-        return InfixInfo{7, false};
+        return InfixInfo{8, false};
     default:
         return std::nullopt;
     }
@@ -194,12 +196,13 @@ class Parser
     Type parseType()
     {
         Type type = parseBaseType();
-        std::vector<long long> dimensions; // 0 means a list
+        type.nullable = match(TokenKind::Question);
+        std::vector<std::pair<long long, bool>> dimensions; // length (0 means a list) and whether it is followed by ?
         while (match(TokenKind::LBracket))
         {
             if (match(TokenKind::RBracket))
             {
-                dimensions.push_back(0);
+                dimensions.push_back({0, match(TokenKind::Question)});
                 continue;
             }
             const Token &length = expect(TokenKind::IntLiteral, "an array length or ']'");
@@ -214,10 +217,13 @@ class Parser
             if (value <= 0)
                 fail(length, "array length must be a positive number");
             expect(TokenKind::RBracket, "']'");
-            dimensions.push_back(value);
+            dimensions.push_back({value, match(TokenKind::Question)});
         }
         for (size_t i = dimensions.size(); i-- > 0;)
-            type = dimensions[i] ? Type::array(std::move(type), dimensions[i]) : Type::list(std::move(type));
+        {
+            type = dimensions[i].first ? Type::array(std::move(type), dimensions[i].first) : Type::list(std::move(type));
+            type.nullable = dimensions[i].second;
+        }
         return type;
     }
 
@@ -258,6 +264,8 @@ class Parser
         if (!check(TokenKind::Identifier))
             return false;
         size_t i = pos_ + 1;
+        if (toks_[i].kind == TokenKind::Question)
+            ++i;
         while (toks_[i].kind == TokenKind::LBracket)
         {
             ++i;
@@ -266,6 +274,8 @@ class Parser
             if (toks_[i].kind != TokenKind::RBracket)
                 return false;
             ++i;
+            if (toks_[i].kind == TokenKind::Question)
+                ++i;
         }
         return toks_[i].kind == TokenKind::Identifier;
     }
@@ -794,17 +804,21 @@ class Parser
                 expect(TokenKind::RParen, "')'");
                 expr = makeExpr(expr->line, expr->col, std::move(call));
             }
-            else if (token.kind == TokenKind::Dot)
+            else if (token.kind == TokenKind::Dot || token.kind == TokenKind::QuestionDot)
             {
                 advance();
+                bool optional = token.kind == TokenKind::QuestionDot;
                 const Token &name = expect(TokenKind::Identifier, "a field or method name");
                 int line = expr->line, col = expr->col;
                 if (!match(TokenKind::LParen))
                 {
-                    expr = makeExpr(line, col, Member{std::move(expr), name.text});
+                    Member member{std::move(expr), name.text};
+                    member.optional = optional;
+                    expr = makeExpr(line, col, std::move(member));
                     continue;
                 }
                 Call call{name.text, {}, true, false, ""};
+                call.optional = optional;
                 call.args.push_back(std::move(expr));
                 if (!check(TokenKind::RParen))
                 {

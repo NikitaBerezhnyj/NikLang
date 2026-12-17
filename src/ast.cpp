@@ -41,7 +41,7 @@ Type Type::enumType(std::string name)
 
 bool Type::operator==(const Type &other) const
 {
-    if (kind != other.kind)
+    if (kind != other.kind || nullable != other.nullable)
         return false;
     if (kind == TypeKind::Array)
         return length == other.length && *elem == *other.elem;
@@ -53,6 +53,12 @@ bool Type::operator==(const Type &other) const
 }
 
 std::string typeName(const Type &type)
+{
+    std::string name = typeNameWithoutMark(type);
+    return type.nullable && type.kind != TypeKind::Array && type.kind != TypeKind::List ? name + "?" : name;
+}
+
+std::string typeNameWithoutMark(const Type &type)
 {
     switch (type.kind)
     {
@@ -82,7 +88,8 @@ std::string typeName(const Type &type)
         std::string brackets;
         const Type *t = &type;
         for (; t->kind == TypeKind::Array || t->kind == TypeKind::List; t = t->elem.get())
-            brackets += t->kind == TypeKind::Array ? "[" + std::to_string(t->length) + "]" : "[]";
+            brackets += (t->kind == TypeKind::Array ? "[" + std::to_string(t->length) + "]" : "[]") +
+                        std::string(t->nullable ? "?" : "");
         return typeName(*t) + brackets;
     }
     }
@@ -151,7 +158,7 @@ std::string str(const NullLit &)
 }
 std::string str(const Member &n)
 {
-    return "(. " + str(*n.base) + " " + n.name + ")";
+    return std::string(n.optional ? "(?. " : "(. ") + str(*n.base) + " " + n.name + ")";
 }
 std::string str(const ClassLit &n)
 {
@@ -187,7 +194,7 @@ std::string str(const Template &n)
 }
 std::string str(const Call &n)
 {
-    std::string s = (n.isSuper ? "(super-method " : n.method ? "(method " : "(call ") + n.callee;
+    std::string s = (n.isSuper ? "(super-method " : n.optional ? "(optional-method " : n.method ? "(method " : "(call ") + n.callee;
     for (const ExprPtr &arg : n.args)
         s += " " + str(*arg);
     return s + ")";

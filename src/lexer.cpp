@@ -68,6 +68,7 @@ const std::unordered_map<std::string_view, TokenKind> keywords = {
 
 // Two-character operators come first so that longest match wins.
 const std::pair<std::string_view, TokenKind> operators[] = {
+    {"??", TokenKind::QuestionQuestion}, {"?.", TokenKind::QuestionDot}, {"?", TokenKind::Question},
     {"==", TokenKind::Eq},          {"!=", TokenKind::NotEq},       {"<=", TokenKind::Le},
     {">=", TokenKind::Ge},          {"&&", TokenKind::AndAnd},      {"||", TokenKind::OrOr},
     {"+=", TokenKind::PlusAssign},  {"-=", TokenKind::MinusAssign}, {"*=", TokenKind::StarAssign},

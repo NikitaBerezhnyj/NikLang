@@ -10,7 +10,7 @@
     X(KwTrue) X(KwFalse)                                                            \
     X(TypeInt) X(TypeFloat) X(TypeBool) X(TypeString) X(TypeChar) X(TypeVoid)       \
     X(LParen) X(RParen) X(LBrace) X(RBrace) X(LBracket) X(RBracket)                 \
-    X(Comma) X(Semicolon) X(Dot) X(Colon) X(Arrow) X(FatArrow)                                  \
+    X(Question) X(QuestionDot) X(QuestionQuestion) X(Comma) X(Semicolon) X(Dot) X(Colon) X(Arrow) X(FatArrow)                                  \
     X(Plus) X(Minus) X(Star) X(Slash) X(Percent)                                    \
     X(Assign) X(PlusAssign) X(MinusAssign) X(StarAssign) X(SlashAssign)             \
     X(PlusPlus) X(MinusMinus)                                                       \

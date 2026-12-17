@@ -30,6 +30,7 @@ struct Type
     std::shared_ptr<const Type> elem; // element type of Array and List
     long long length = 0;             // Array only
     std::string name;                 // Class only
+    bool nullable = false;            // T?: may hold null
 
     static const Type Int, Float, Bool, String, Char, Void, Error, Null;
     static Type array(Type elem, long long length);
@@ -38,6 +39,12 @@ struct Type
     static Type enumType(std::string name);
 
     bool operator==(const Type &other) const;
+    Type withNullable(bool value) const
+    {
+        Type copy = *this;
+        copy.nullable = value;
+        return copy;
+    }
 };
 
 // Who may use a class member: Private is the class itself, Protected adds its subclasses.
@@ -49,6 +56,7 @@ enum class Access
 };
 
 std::string typeName(const Type &type);
+std::string typeNameWithoutMark(const Type &type);
 const char *accessName(Access access);
 
 struct Expr;
@@ -123,6 +131,7 @@ struct Member // a field read or write: base.name
     ExprPtr base;
     std::string name;
     int enumValue = -1; // set by sema when this is Color.Red: the number of the name
+    bool optional = false; // base?.name: null when the base is null
 };
 struct FieldInit
 {
@@ -153,6 +162,7 @@ struct Call
     bool method = false;
     bool isSuper = false; // super.name(...): the receiver is `this`, the base class method is called directly
     std::string symbol;   // set by sema for a user function: its program-wide name; for super calls, the class
+    bool optional = false; // receiver?.name(...): null when the receiver is null
 };
 
 struct Expr

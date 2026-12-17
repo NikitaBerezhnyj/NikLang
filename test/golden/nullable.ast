@@ -1,0 +1,11 @@
+class Node
+  field public Node? next
+  field public int?[] items
+  field public string[]? names
+var Node? a = null
+var int? n = 5
+var int?[]? m = null
+func f(Node? x, string? s) -> int?
+  return (?? (method len (?. (?. x next) items)) 0)
+expr (call print (?. a next) (?? n (?? 1 2)) (index (?. a items) 0))
+expr (= x (?? a (|| b c)))
