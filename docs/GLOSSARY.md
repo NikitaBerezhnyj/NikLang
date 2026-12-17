@@ -63,7 +63,14 @@ One `.nl` file. Only what is marked `export` is visible to the files that import
 _Avoid_: package, unit
 
 **Standard library**:
-The modules imported as `std/<name>`, written in NikLang and embedded in the compiler. Built-ins such as `print` need no import.
+The modules imported as `std/<name>` for what is not part of the language: the operating system, files, time, random numbers, math. Written in NikLang and embedded in the compiler.
+
+**Prelude**:
+The part of the language written in NikLang in `lib/prelude.nl` and always loaded: `Map`, `Set`, the list methods, assertions. A declaration with the same name in the user's file shadows it. See ADR 0004.
+_Avoid_: core library, builtins module
+
+**Built-in**:
+Anything usable without an import: the **Prelude**, `print` and the other functions and methods of the runtime and compiler.
 
 **Extern function**:
 A function declared with `extern func` that is implemented in C by the runtime. It is the one place where memory safety ends.
@@ -75,6 +82,9 @@ A failure the program can handle with `try` and `catch`: a thrown value, or a ru
 The garbage collector in the runtime that reclaims blocks nothing can reach. See ADR 0001.
 
 ## Compiler development
+
+**Test file**:
+A file named `*.test.nl` holding `test "name" { }` blocks; the only place such blocks may appear and the only kind of file `niklang test` runs.
 
 **Golden test**:
 A CTest test that runs `niklang` on a file from `test/` and compares its whole output with a stored expectation.
