@@ -1,7 +1,6 @@
 # NikLang: the road to 1.0
 
-v0.2.0 to v0.3.0 are released; v0.4.0 (object-oriented programming) and v0.5.0 (enums, switch, for-in, error objects) are
-ready. Everything still missing is assigned to a release below. The order follows two rules: what other work depends on
+v0.2.0 to v0.7.0 are released and v0.8.0 (language polish) is ready. Everything still missing is assigned to a release below. The order follows two rules: what other work depends on
 comes first, and what is hardest or riskiest comes last. How memory will work is in [MEMORY.md](MEMORY.md).
 
 ## Done
@@ -40,9 +39,15 @@ Each release lists what it adds and why it sits where it does.
     fields and list elements (copy them into a variable), `Type?` in `switch`.
   _Why now:_ it settles the meaning of "a value" before generics and collections are built on top of it. A `map.get`
   that may find nothing should return `V?`.
-- **v0.8.0, language polish.** `struct` value types (see "Structs" below), `switch` as an expression, `static` members, abstract classes, interfaces that extend
-  interfaces, several constructors, `final`, `import { a as b }`, `std/math` for `int`, a proper error for
-  `for (x in notACollection)`.
+- **v0.8.0, language polish** (done). `struct` value types (see "Structs" below), `switch` as an expression, `static`
+  fields and methods, abstract classes, interfaces that extend interfaces, several constructors chosen by argument
+  types, `final` classes, methods and fields, `import { a as b }`, `absInt` / `minInt` / `maxInt` / `sign` / `powInt`
+  in `std/math`, a proper error for `for (x in notACollection)`. `abstract`, `final`, `static` and `struct` became
+  reserved words, so a program that used them as names has to rename them.
+  - Not done: calling one constructor from another, static access without the class name inside the class, a struct
+    in a `switch` pattern, comparing two `Point?` by value (they compare by identity), a static field read before its
+    class declaration has run gives zero instead of an error, `std/math` int functions share the float names once
+    functions can be overloaded.
   _Why now:_ small and independent of the rest, and each makes later library code nicer to write. Static members are
   needed for factories such as `Map.of(...)`. `struct` comes before collections so that `Map` and `List` can store
   small values without a heap block per entry.
@@ -81,7 +86,7 @@ Each release lists what it adds and why it sits where it does.
   when the standard library gets JSON (v0.11.0).
 - **Classes are references, structs are values** (v0.8.0), as in C#.
 
-## Structs (decided, v0.8.0)
+## Structs (v0.8.0)
 
 A class variable holds a reference to an object on the heap: `Point q = p;` makes `q` and `p` the same object. A struct
 variable holds the value itself.
@@ -103,7 +108,8 @@ q.x = 100;         // p.x is still 1
 - A struct is stored where it is declared: in a local, in a field, or **inline in an array or list**, so `Point[1000]` is
   one block of memory and not a thousand objects with a pointer to each. This is the speed benefit, and the collector has
   less to do.
-- A struct is never `null`. When it may be absent it is written `Point?`.
+- A struct is never `null`. When it may be absent it is written `Point?`, which is a heap copy of the struct.
+- Each struct starts with an 8-byte type tag like an object does, so a copy on the heap can be used through an interface.
 - A struct has fields, methods and constructors (`new Point(1, 2)` as for classes) and may implement interfaces. It
   cannot extend another type or be extended.
 - `==` and `!=` compare field by field. The fields of a struct may be numbers, strings, enums, other structs or

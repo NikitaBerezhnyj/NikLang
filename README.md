@@ -109,6 +109,30 @@ for (var light in [Light.Red, Light.Green]) {
 }
 ```
 
+Structs, `static`, `abstract`, `final` and `switch` as an expression:
+
+```
+struct Point {
+    public float x;
+    public float y;
+    public func moveBy(float dx) { this.x += dx; }
+}
+
+Point a = Point { x: 1, y: 2 };
+Point b = a;          // a copy
+b.moveBy(10);
+print(a.x, " ", b.x); // 1 11
+
+abstract class Shape {
+    public static int created = 0;
+    public abstract func area() -> float;
+}
+
+func name(int sides) -> string {
+    return switch (sides) { case 3: "triangle", case 4: "square", default: "polygon" };
+}
+```
+
 A value is never `null` unless its type says so: `Node?`, `int?`, `string?`. A nullable value is read with `?.`, `??` or after a check (`if (n != null) { n.value }`), and integer overflow, runaway recursion and reading a global too early are catchable errors.
 
 Text is Unicode: a string is UTF-8, `len`, `s[i]` and `substring` count characters (`"Привіт".len()` is 6), `char` holds one code point and identifiers may be written in any language. Memory is managed by a garbage collector, so there is nothing to free.

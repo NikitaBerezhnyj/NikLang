@@ -2,17 +2,22 @@ NikLang grammar (EBNF).  ""  terminal,  []  optional,  {}  zero or more,  |  alt
 
 program       : { item } EOF
 
-item          : import | export | function_decl | class_decl | interface_decl | enum_decl | extern_decl | statement
-import        : "import" "{" IDENT { "," IDENT } "}" "from" STRING ";"
-export        : "export" ( function_decl | class_decl | interface_decl | enum_decl | const_decl | extern_decl )
+item          : import | export | function_decl | class_decl | struct_decl | interface_decl | enum_decl | extern_decl | statement
+import        : "import" "{" import_name { "," import_name } "}" "from" STRING ";"
+import_name   : IDENT [ "as" IDENT ]
+export        : "export" ( function_decl | class_decl | struct_decl | interface_decl | enum_decl | const_decl | extern_decl )
 extern_decl   : "extern" "func" IDENT "(" [ params ] ")" "->" ( type | "void" ) ";"
-class_decl    : "class" IDENT [ "extends" IDENT ] [ "implements" IDENT { "," IDENT } ]
-                "{" { [ access ] ( field | [ "override" ] function_decl | constructor ) } "}"
+class_decl    : [ "abstract" | "final" ] "class" IDENT [ "extends" IDENT ] [ "implements" IDENT { "," IDENT } ]
+                "{" { [ access ] ( field | static_field | method | constructor ) } "}"
+struct_decl   : "struct" IDENT [ "implements" IDENT { "," IDENT } ]
+                "{" { [ access ] ( field | static_field | method | constructor ) } "}"
+method        : { "override" | "final" | "abstract" | "static" } "func" IDENT "(" [ params ] ")" [ "->" ( type | "void" ) ] ( block | ";" )
+static_field  : "static" [ "final" ] type IDENT [ "=" expression ] ";"
 enum_decl     : "enum" IDENT "{" IDENT { "," IDENT } [ "," ] "}"
-interface_decl: "interface" IDENT "{" { "func" IDENT "(" [ params ] ")" [ "->" type ] ";" } "}"
+interface_decl: "interface" IDENT [ "extends" IDENT { "," IDENT } ] "{" { "func" IDENT "(" [ params ] ")" [ "->" type ] ";" } "}"
 constructor   : "constructor" "(" [ params ] ")" block
 access        : "public" | "protected" | "private"
-field         : type IDENT ";"
+field         : [ "final" ] type IDENT ";"
 
 function_decl : "func" IDENT "(" [ params ] ")" [ "->" ( type | "void" ) ] block
 params        : param { "," param }
@@ -59,7 +64,9 @@ factor        : unary { ( "*" | "/" | "%" ) unary }
 unary         : ( "-" | "!" ) unary | postfix
 postfix       : primary { "(" [ arguments ] ")" | "[" expression "]" | ( "." | "?." ) IDENT [ "(" [ arguments ] ")" ] | "++" | "--" }
 arguments     : expression { "," expression }
-primary       : "null" | IDENT "{" [ IDENT ":" expression { "," IDENT ":" expression } ] "}" | "this" | INT | FLOAT | STRING | CHAR | template | array_literal | "true" | "false" | IDENT | "(" expression ")"
+primary       : "null" | switch_expr | IDENT "{" [ IDENT ":" expression { "," IDENT ":" expression } ] "}" | "this" | INT | FLOAT | STRING | CHAR | template | array_literal | "true" | "false" | IDENT | "(" expression ")"
+switch_expr   : "switch" "(" expression ")" "{" [ switch_arm { "," switch_arm } [ "," ] ] "}"
+switch_arm    : ( "case" expression { "," expression } | "default" ) ":" expression
 array_literal : "[" [ expression { "," expression } ] "]"
 template      : "`" { TEMPLATE_TEXT | "${" expression "}" } "`"
 
@@ -113,7 +120,7 @@ Constants, classes and modules
   - switch compares one value with the expressions of each case from the top and runs the first case that is equal; the
     value is evaluated once. It works on int, char, string, bool and enums, and a case may be any expression of that
     type. There is no fall-through: only the chosen block runs. A switch on an enum without 'default' must name every
-    value. switch is a statement, so it gives no value.
+    value. A switch statement gives no value; see "switch as an expression" below.
   - Members are private by default: only the class's own methods may use them, and that includes class literals.
     public opens a member to everyone. protected is accepted already but equals private until extends exists.
   - A class with a constructor is created with new Point(1, 2) and never with a literal; a class without one is created
@@ -126,6 +133,30 @@ Constants, classes and modules
     a constructor starts with super(args). An interface lists public method signatures only; a class that implements it
     needs a public method of the same name and signature for each of them. A subclass can be used where its base class or
     any implemented interface is expected; arrays of them are not interchangeable (Dog[] is not Animal[]).
+  - switch as an expression: var s = switch (n) { case 1: "one", case 2, 3: "few", default: "many" }; Each arm is an
+    expression, arms are separated by commas, and 'default' must be last. It must be complete: a 'default', or every
+    name of an enum. The arms must have one type; the type a declaration, parameter or return asks for is used when
+    there is one (Shape s = switch (k) { case 1: Square {...}, default: Triangle {...} }).
+  - abstract class: cannot be created; abstract func name(...) -> T; has no body and must be overridden (with
+    override) by every class that is not abstract. final class cannot be extended, final func cannot be overridden, a
+    final field can only be set in a constructor or a class literal. abstract, final, static and
+    struct are keywords now and can no longer be used as names.
+  - static: static int count = 0; belongs to the class, read and set as Class.count (also through a subclass name).
+    static func make() -> T is called as Class.make(...), has no this, and may use private members of its class.
+    A static field with a class type needs a value.
+  - A class may have several constructors; new Point(...) picks the one whose parameters fit the arguments (an exact
+    match wins, int fits float), and two that fit equally are an error. There is no this(...) call between them.
+  - An interface may extend any number of interfaces (interface C extends A, B); implementing C means implementing the
+    methods of all three.
+  - struct is a value type. Point q = p; copies; so do passing, returning and storing in a field, array or list, where
+    the struct sits inline instead of behind a pointer. A struct has fields, methods, constructors and static members
+    and may implement interfaces, but cannot extend or be extended, and cannot contain itself (use Point? for that).
+    A change made through this (p.moveBy(1)) changes the variable it was called on. == and != compare field by field;
+    the fields must be numbers, bool, char, string, enums, other structs or class references. Point? is a struct that
+    may be null. Converting a struct to an interface copies it into a heap object. A struct is zero-valued when
+    declared without a value (unless a field is a class reference, which has no zero), and a const struct cannot have
+    a field changed. A struct takes 8 bytes for its type tag plus 8 per field.
+  - import { name as other } renames an import; the original name is not declared in the file.
   - import and export, file paths and libraries: see docs/ROADMAP.md. Statements may appear at the top level only in the
     main file; other files hold imports, declarations and variable or constant declarations. Only func, class and const
     can be exported.
