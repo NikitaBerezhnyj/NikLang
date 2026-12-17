@@ -8,6 +8,7 @@
 #include "lexer.hpp"
 #include "loader.hpp"
 #include "parser.hpp"
+#include "pathutil.hpp"
 #include "sema.hpp"
 #include "toolchain.hpp"
 
@@ -37,23 +38,57 @@ static int usage()
     return 1;
 }
 
+#ifdef _WIN32
+#include <windows.h>
+
+// The narrow argv is in the ANSI code page, which cannot hold Cyrillic; ask for the UTF-16 command line instead.
+static std::vector<std::string> commandLine()
+{
+    int count = 0;
+    wchar_t **wide = CommandLineToArgvW(GetCommandLineW(), &count);
+    std::vector<std::string> args;
+    for (int i = 0; i < count; ++i)
+    {
+        int size = WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, nullptr, 0, nullptr, nullptr);
+        std::string text(size > 0 ? size - 1 : 0, '\0');
+        WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, text.data(), size, nullptr, nullptr);
+        args.push_back(text);
+    }
+    LocalFree(wide);
+    return args;
+}
+#else
+static std::vector<std::string> commandLine(int argc, char *argv[])
+{
+    return std::vector<std::string>(argv, argv + argc);
+}
+#endif
+
 int main(int argc, char *argv[])
 {
-    if (argc == 2 && std::string(argv[1]) == "--version")
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+    std::vector<std::string> args = commandLine();
+    argc = static_cast<int>(args.size());
+    (void)argv;
+#else
+    std::vector<std::string> args = commandLine(argc, argv);
+#endif
+    if (argc == 2 && args[1] == "--version")
     {
         std::cout << "niklang " NIKLANG_VERSION "\n";
         return 0;
     }
-    std::string flag = argc >= 3 ? argv[2] : "";
+    std::string flag = argc >= 3 ? args[2] : "";
     bool known = flag == "-t" || flag == "-p" || flag == "-c" || flag == "--emit-ir" || flag == "-r" ||
                  (flag == "-o" && argc >= 4);
     if (!known)
         return usage();
 
-    std::string path = argv[1];
+    std::string path = args[1];
     if (flag == "-t" || flag == "-p")
     {
-        std::ifstream file(path, std::ios::binary);
+        std::ifstream file(pathFromUtf8(path), std::ios::binary);
         if (!file)
         {
             std::cerr << "Cannot open " << path << "\n";
@@ -98,8 +133,8 @@ int main(int argc, char *argv[])
         return 0;
     }
 
-    std::filesystem::path exe = flag == "-o" ? std::filesystem::path(argv[3])
-                                             : temporaryExecutable(std::filesystem::path(path).stem().string());
+    std::filesystem::path exe =
+        flag == "-o" ? pathFromUtf8(args[3]) : temporaryExecutable(utf8Of(pathFromUtf8(path).stem()));
     if (!buildExecutable(ir, exe))
         return 1;
     if (flag == "-o")

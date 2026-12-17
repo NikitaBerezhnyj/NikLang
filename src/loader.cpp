@@ -1,5 +1,7 @@
 #include "loader.hpp"
 
+#include "pathutil.hpp"
+
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -34,13 +36,13 @@ class Loader
     LoadResult run(const std::string &entryPath)
     {
         std::string source;
-        if (!readFile(fs::path(entryPath), source))
+        if (!readFile(pathFromUtf8(entryPath), source))
         {
             errors_.push_back({0, 0, "Cannot open " + entryPath, entryPath});
             return {std::move(project_), std::move(errors_)};
         }
-        std::string id = fs::weakly_canonical(fs::path(entryPath)).string();
-        loadModule(id, entryPath, fs::path(entryPath).parent_path(), source, true);
+        fs::path entry = pathFromUtf8(entryPath);
+        loadModule(utf8Of(fs::weakly_canonical(entry)), entryPath, entry.parent_path(), source, true);
         return {std::move(project_), std::move(errors_)};
     }
 
@@ -91,14 +93,14 @@ class Loader
             fail(file, at.line, at.col, "a library cannot import files by path");
             return false;
         }
-        fs::path path = (fromDir / specifier).lexically_normal();
+        fs::path path = (fromDir / pathFromUtf8(specifier)).lexically_normal();
         if (!readFile(path, out.source))
         {
             fail(file, at.line, at.col, "cannot open '" + specifier + "'");
             return false;
         }
-        out.id = fs::weakly_canonical(path).string();
-        out.display = path.generic_string();
+        out.id = utf8Of(fs::weakly_canonical(path));
+        out.display = genericUtf8Of(path);
         out.dir = path.parent_path();
         return true;
     }

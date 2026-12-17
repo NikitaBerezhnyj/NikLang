@@ -1,10 +1,15 @@
 #include "toolchain.hpp"
 
+#include <cctype>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
 
-#ifndef _WIN32
+#include "pathutil.hpp"
+
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <sys/wait.h>
 #endif
 
@@ -17,6 +22,14 @@ const char *runtimeSource =
 #include "runtime_source.inc"
     ;
 
+// The command line in the encoding the C library expects: UTF-16 on Windows, so Cyrillic paths survive.
+using Native = fs::path::string_type;
+
+Native native(const std::string &utf8)
+{
+    return pathFromUtf8(utf8).native();
+}
+
 #ifdef _WIN32
 const char *cCompiler = "gcc";
 const char *libraries = ""; // MinGW's C library already contains the math functions
@@ -25,30 +38,70 @@ const char *libraries = ""; // MinGW's C library already contains the math funct
 const char *irFlags = " -Wno-override-module --target=x86_64-w64-windows-gnu";
 
 // cmd.exe drops the outer quotes of a command that starts with a quote unless the whole line is wrapped again.
-int shell(const std::string &command)
+int shell(const Native &command)
 {
-    return std::system(("\"" + command + "\"").c_str());
+    return _wsystem((L"\"" + command + L"\"").c_str());
 }
 #else
 const char *cCompiler = "cc";
 const char *libraries = " -lm"; // extern functions from std/math live in libm
 const char *irFlags = " -Wno-override-module -fPIC";
 
-int shell(const std::string &command)
+int shell(const Native &command)
 {
     int status = std::system(command.c_str());
     return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
 }
 #endif
 
-std::string quoted(const fs::path &path)
+Native quoted(const fs::path &path)
 {
-    return "\"" + path.string() + "\"";
+    return native("\"") + path.native() + native("\"");
 }
 
-std::string quoted(const std::string &text)
+Native quoted(const std::string &text)
 {
-    return "\"" + text + "\"";
+    return native("\"" + text + "\"");
+}
+
+// A file name that every C compiler accepts whatever code page it runs in.
+std::string asciiOnly(const std::string &name)
+{
+    std::string result;
+    for (unsigned char c : name)
+        result += c < 128 && (std::isalnum(c) || c == '_' || c == '-') ? static_cast<char>(c) : '_';
+    return result.empty() ? "program" : result;
+}
+
+// The directory for build files. When the system one has non-ASCII characters (a Cyrillic user name), its short 8.3
+// form is used and also exported as TEMP, because gcc makes its own temporary files there with the ANSI API.
+fs::path buildDirectory()
+{
+    fs::path dir = fs::temp_directory_path();
+#ifdef _WIN32
+    auto plain = [](const fs::path &p)
+    {
+        for (wchar_t c : p.native())
+            if (c > 127)
+                return false;
+        return true;
+    };
+    if (plain(dir))
+        return dir;
+    wchar_t shortName[MAX_PATH];
+    DWORD size = GetShortPathNameW(dir.c_str(), shortName, MAX_PATH);
+    if (size > 0 && size < MAX_PATH)
+    {
+        fs::path shorter(shortName);
+        if (plain(shorter))
+        {
+            _wputenv_s(L"TEMP", shortName);
+            _wputenv_s(L"TMP", shortName);
+            return shorter;
+        }
+    }
+#endif
+    return dir;
 }
 
 } // namespace
@@ -56,28 +109,50 @@ std::string quoted(const std::string &text)
 fs::path temporaryExecutable(const std::string &name)
 {
 #ifdef _WIN32
-    return fs::temp_directory_path() / ("niklang_" + name + ".exe");
+    return fs::temp_directory_path() / pathFromUtf8("niklang_" + asciiOnly(name) + ".exe");
 #else
-    return fs::temp_directory_path() / ("niklang_" + name);
+    return fs::temp_directory_path() / pathFromUtf8("niklang_" + asciiOnly(name));
 #endif
 }
 
+// Builds in the temporary directory under plain ASCII names and moves the result into place. clang and gcc on
+// Windows read their arguments in the ANSI code page, so a Cyrillic folder or user name would break them; the build
+// commands run with that directory as the working directory and mention only ASCII file names.
 bool buildExecutable(const std::string &ir, const fs::path &exe)
 {
-    fs::path ll = fs::path(exe).replace_extension(".ll");
-    fs::path obj = fs::path(exe).replace_extension(".o");
-    fs::path rt = fs::path(exe).replace_extension(".rt.c");
+    fs::path dir = buildDirectory();
+    std::string stem = "niklang_build_" + std::to_string(std::rand());
+    fs::path ll = dir / pathFromUtf8(stem + ".ll");
+    fs::path obj = dir / pathFromUtf8(stem + ".o");
+    fs::path rt = dir / pathFromUtf8(stem + ".rt.c");
+#ifdef _WIN32
+    fs::path built = dir / pathFromUtf8(stem + ".exe");
+#else
+    fs::path built = dir / pathFromUtf8(stem);
+#endif
     std::ofstream(ll, std::ios::binary) << ir;
     std::ofstream(rt, std::ios::binary) << runtimeSource;
 
-    bool ok = shell(quoted(std::string("clang")) + irFlags + " -c " + quoted(ll) + " -o " + quoted(obj)) == 0 &&
-              shell(quoted(std::string(cCompiler)) + " " + quoted(obj) + " " + quoted(rt) + " -o " + quoted(exe) +
-                    libraries) == 0;
+    auto name = [&](const char *suffix) { return quoted(stem + suffix); };
+    Native enter = native("cd /d ") + quoted(dir) + native(" && ");
+#ifndef _WIN32
+    enter = native("cd ") + quoted(dir) + native(" && ");
+#endif
+    bool ok = shell(enter + quoted(std::string("clang")) + native(irFlags) + native(" -c ") + name(".ll") +
+                    native(" -o ") + name(".o")) == 0 &&
+              shell(enter + quoted(std::string(cCompiler)) + native(" ") + name(".o") + native(" ") + name(".rt.c") +
+                    native(" -o ") + quoted(built.filename()) + native(libraries)) == 0;
 
     std::error_code ignored;
     fs::remove(ll, ignored);
     fs::remove(obj, ignored);
     fs::remove(rt, ignored);
+    if (ok && built != exe)
+    {
+        fs::copy_file(built, exe, fs::copy_options::overwrite_existing, ignored);
+        ok = !ignored;
+        fs::remove(built, ignored);
+    }
     if (!ok)
         std::cerr << "error: building the executable failed (needs clang and a C compiler in PATH)\n";
     return ok;
