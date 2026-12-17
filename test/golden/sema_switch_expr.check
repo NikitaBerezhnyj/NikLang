@@ -1,0 +1,8 @@
+test/sema/errors_switch_expr.nl:4:9: error: a switch that gives a value needs a 'default' case
+test/sema/errors_switch_expr.nl:5:17: error: this switch does not cover Blue, add the missing names or a 'default' case
+test/sema/errors_switch_expr.nl:6:38: error: this pattern is already handled by an earlier arm
+test/sema/errors_switch_expr.nl:7:42: error: this arm gives 'string' but the earlier ones give 'int'
+test/sema/errors_switch_expr.nl:8:27: error: this pattern is 'string' but the value switched on is 'int'
+test/sema/errors_switch_expr.nl:9:17: error: cannot switch on a value of type 'float'
+test/sema/errors_switch_expr.nl:10:9: error: 'var' cannot tell the type of this switch from 'null'; write the type
+test/sema/errors_switch_expr.nl:11:9: error: cannot assign 'string' to 'i' of type 'int'

@@ -168,10 +168,23 @@ struct Call
     bool optional = false; // receiver?.name(...): null when the receiver is null
 };
 
+struct SwitchValueArm
+{
+    std::vector<ExprPtr> patterns; // empty for the `default` arm
+    bool isElse = false;
+    ExprPtr value;
+};
+// var s = switch (x) { case 1: "one", case 2, 3: "few", default: "many" };
+struct SwitchExpr
+{
+    ExprPtr subject;
+    std::vector<SwitchValueArm> arms;
+};
+
 struct Expr
 {
     std::variant<IntLit, FloatLit, StringLit, CharLit, BoolLit, Ident, Unary, Binary, Assign, IncDec, Template,
-                 ArrayLit, Index, NullLit, Member, ClassLit, New, SuperCall, Call>
+                 ArrayLit, Index, NullLit, Member, ClassLit, New, SuperCall, Call, SwitchExpr>
         node;
     int line;
     int col;

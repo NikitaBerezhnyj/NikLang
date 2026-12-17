@@ -1,0 +1,3 @@
+var auto a = (switch 1 (case 1: 2) (case 2 3: 4) (default: 5))
+var int b = (switch a (default: 7))
+expr (call print (switch b (case 7: "x") (default: "y")))

@@ -160,6 +160,15 @@ void collectAssigned(const Expr &e, std::unordered_set<std::string> &names)
         all(n->args);
     else if (auto *n = std::get_if<Call>(&e.node))
         all(n->args);
+    else if (auto *n = std::get_if<SwitchExpr>(&e.node))
+    {
+        collectAssigned(*n->subject, names);
+        for (const SwitchValueArm &arm : n->arms)
+        {
+            all(arm.patterns);
+            collectAssigned(*arm.value, names);
+        }
+    }
 }
 
 void collectAssigned(const Stmt &s, std::unordered_set<std::string> &names)
@@ -1107,40 +1116,87 @@ class Analyzer
         for (SwitchArm &arm : n.arms)
         {
             hasElse = hasElse || arm.isElse;
-            for (ExprPtr &pattern : arm.patterns)
-            {
-                Type type = valueOf(*pattern, &subject);
-                if (type == Type::Error || subject == Type::Error || !usable)
-                    continue;
-                if (type != subject)
-                {
-                    error(*pattern,
-                          "this pattern is " + quote(type) + " but the value switched on is " + quote(subject));
-                    continue;
-                }
-                std::string key = patternKey(*pattern);
-                if (!key.empty() && !covered.insert(key).second)
-                    error(*pattern, "this pattern is already handled by an earlier arm");
-            }
+            checkPatterns(subject, usable, arm.patterns, covered);
             narrowed_ = before;
             checkBlock(arm.body);
         }
         narrowed_ = before;
         forget(s);
-        n.exhaustive = hasElse;
-        if (subject.kind == TypeKind::Enum && !hasElse)
+        n.exhaustive = hasElse || coversAllNames(*n.subject, subject, covered);
+    }
+
+    void checkPatterns(const Type &subject, bool usable, std::vector<ExprPtr> &patterns,
+                       std::unordered_set<std::string> &covered)
+    {
+        for (ExprPtr &pattern : patterns)
         {
-            std::string missing;
-            const std::vector<std::string> &names = enums_.at(subject.name);
-            for (size_t i = 0; i < names.size(); ++i)
-                if (!covered.count("enum:" + std::to_string(i)))
-                    missing += (missing.empty() ? "" : ", ") + names[i];
-            if (missing.empty())
-                n.exhaustive = true;
-            else
-                error(*n.subject,
-                      "this switch does not cover " + missing + ", add the missing names or a 'default' case");
+            Type type = valueOf(*pattern, &subject);
+            if (type == Type::Error || subject == Type::Error || !usable)
+                continue;
+            if (type != subject)
+            {
+                error(*pattern, "this pattern is " + quote(type) + " but the value switched on is " + quote(subject));
+                continue;
+            }
+            std::string key = patternKey(*pattern);
+            if (!key.empty() && !covered.insert(key).second)
+                error(*pattern, "this pattern is already handled by an earlier arm");
         }
+    }
+
+    // For a switch with no 'default': true when it is on an enum and names every value, otherwise reports what is
+    // missing (false when the subject is not an enum, which then has no way to be complete).
+    bool coversAllNames(const Expr &at, const Type &subject, const std::unordered_set<std::string> &covered)
+    {
+        if (subject.kind != TypeKind::Enum)
+            return false;
+        std::string missing;
+        const std::vector<std::string> &names = enums_.at(subject.name);
+        for (size_t i = 0; i < names.size(); ++i)
+            if (!covered.count("enum:" + std::to_string(i)))
+                missing += (missing.empty() ? "" : ", ") + names[i];
+        if (!missing.empty())
+            error(at, "this switch does not cover " + missing + ", add the missing names or a 'default' case");
+        return missing.empty();
+    }
+
+    Type infer(SwitchExpr &n, const Expr &e)
+    {
+        std::optional<Type> expected = expected_;
+        auto before = narrowed_;
+        Type subject = valueOf(*n.subject);
+        bool usable = subject == Type::Int || subject == Type::Char || subject == Type::String ||
+                      subject == Type::Bool || subject.kind == TypeKind::Enum;
+        if (subject != Type::Error && !usable)
+            error(*n.subject, "cannot switch on a value of type " + quote(subject));
+        std::unordered_set<std::string> covered;
+        bool hasElse = false;
+        std::optional<Type> result;
+        for (SwitchValueArm &arm : n.arms)
+        {
+            hasElse = hasElse || arm.isElse;
+            checkPatterns(subject, usable, arm.patterns, covered);
+            narrowed_ = before;
+            Type value = valueOf(*arm.value, expected ? &*expected : nullptr);
+            if (value == Type::Error)
+                continue;
+            if (!result || assignable(*result, value))
+                result = result ? result : value;
+            else if (assignable(value, *result))
+                result = value;
+            else if (value.kind == TypeKind::Null && result->kind != TypeKind::Null)
+                result = result->withNullable(true);
+            else if (result->kind == TypeKind::Null)
+                result = value.withNullable(true);
+            else
+                error(*arm.value, "this arm gives " + quote(value) + " but the earlier ones give " + quote(*result));
+        }
+        narrowed_ = before;
+        if (!hasElse && !coversAllNames(*n.subject, subject, covered) && subject.kind != TypeKind::Enum)
+            error(e, "a switch that gives a value needs a 'default' case");
+        if (result && result->kind == TypeKind::Null)
+            error(e, "'var' cannot tell the type of this switch from 'null'; write the type");
+        return result && result->kind != TypeKind::Null ? *result : Type::Error;
     }
 
     // Identifies literal patterns and enum values so that handling one twice can be reported.

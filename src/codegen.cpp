@@ -727,6 +727,48 @@ class Generator
         startBlock(end);
     }
 
+    std::string matchesAny(const std::vector<ExprPtr> &patterns, const std::string &subject, const Type &type)
+    {
+        std::string any;
+        for (const ExprPtr &pattern : patterns)
+        {
+            std::string value = genExpr(*pattern);
+            std::string same = type == Type::String
+                                   ? emit(compare(TokenKind::Eq, Type::Int,
+                                                  emit("call i64 @nl_str_cmp(ptr " + subject + ", ptr " + value + ")"), "0"))
+                                   : emit(compare(TokenKind::Eq, type, subject, value));
+            any = any.empty() ? same : emit("or i1 " + any + ", " + same);
+        }
+        return any;
+    }
+
+    std::string val(const SwitchExpr &n, const Expr &e)
+    {
+        std::string subject = genExpr(*n.subject);
+        Type type = n.subject->type;
+        std::string slot = "%sw." + std::to_string(fn_->vars++);
+        fn_->allocas += "  " + slot + " = alloca " + llvmType(e.type) + "\n";
+        std::string endLabel = label("switch.end");
+        for (const SwitchValueArm &arm : n.arms)
+        {
+            std::string bodyLabel = label("switch.arm");
+            std::string nextLabel = label("switch.next");
+            if (arm.isElse)
+                branchTo(bodyLabel);
+            else
+                terminate("br i1 " + matchesAny(arm.patterns, subject, type) + ", label %" + bodyLabel + ", label %" +
+                          nextLabel);
+            startBlock(bodyLabel);
+            line(std::string("store ") + llvmType(e.type) + " " +
+                 convert(genExpr(*arm.value), arm.value->type, e.type) + ", ptr " + slot);
+            branchTo(endLabel);
+            startBlock(nextLabel);
+        }
+        terminate("unreachable");
+        startBlock(endLabel);
+        return emit(std::string("load ") + llvmType(e.type) + ", ptr " + slot);
+    }
+
     void stmt(const Switch &n)
     {
         std::string subject = genExpr(*n.subject);
@@ -739,20 +781,8 @@ class Generator
             if (arm.isElse)
                 branchTo(bodyLabel);
             else
-            {
-                std::string any;
-                for (const ExprPtr &pattern : arm.patterns)
-                {
-                    std::string value = genExpr(*pattern);
-                    std::string same =
-                        type == Type::String
-                            ? emit(compare(TokenKind::Eq, Type::Int,
-                                           emit("call i64 @nl_str_cmp(ptr " + subject + ", ptr " + value + ")"), "0"))
-                            : emit(compare(TokenKind::Eq, type, subject, value));
-                    any = any.empty() ? same : emit("or i1 " + any + ", " + same);
-                }
-                terminate("br i1 " + any + ", label %" + bodyLabel + ", label %" + nextLabel);
-            }
+                terminate("br i1 " + matchesAny(arm.patterns, subject, type) + ", label %" + bodyLabel + ", label %" +
+                          nextLabel);
             startBlock(bodyLabel);
             genBlock(arm.body);
             branchTo(endLabel);

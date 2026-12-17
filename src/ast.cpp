@@ -192,6 +192,18 @@ std::string str(const Template &n)
         s += " " + str(*part);
     return s + ")";
 }
+std::string str(const SwitchExpr &n)
+{
+    std::string s = "(switch " + str(*n.subject);
+    for (const SwitchValueArm &arm : n.arms)
+    {
+        s += arm.isElse ? " (default" : " (case";
+        for (const ExprPtr &pattern : arm.patterns)
+            s += " " + str(*pattern);
+        s += ": " + str(*arm.value) + ")";
+    }
+    return s + ")";
+}
 std::string str(const Call &n)
 {
     std::string s = (n.isSuper    ? "(super-method "

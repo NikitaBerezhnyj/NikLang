@@ -962,11 +962,47 @@ class Parser
         return makeExpr(start, std::move(node));
     }
 
+    ExprPtr parseSwitchExpr()
+    {
+        const Token &keyword = advance();
+        expect(TokenKind::LParen, "'('");
+        SwitchExpr node;
+        node.subject = parseExpression();
+        expect(TokenKind::RParen, "')'");
+        expect(TokenKind::LBrace, "'{'");
+        while (!check(TokenKind::RBrace) && !check(TokenKind::Eof))
+        {
+            SwitchValueArm arm;
+            if (match(TokenKind::KwDefault))
+                arm.isElse = true;
+            else
+            {
+                expect(TokenKind::KwCase, "'case' or 'default'");
+                do
+                {
+                    arm.patterns.push_back(parseExpression());
+                } while (match(TokenKind::Comma));
+            }
+            expect(TokenKind::Colon, "':'");
+            arm.value = parseExpression();
+            bool afterElse = !node.arms.empty() && node.arms.back().isElse;
+            node.arms.push_back(std::move(arm));
+            if (afterElse)
+                fail(peek(), "'default' must be the last case of a switch");
+            if (!match(TokenKind::Comma))
+                break;
+        }
+        expect(TokenKind::RBrace, "'}'");
+        return makeExpr(keyword, std::move(node));
+    }
+
     ExprPtr parsePrimary()
     {
         const Token &token = peek();
         switch (token.kind)
         {
+        case TokenKind::KwSwitch:
+            return parseSwitchExpr();
         case TokenKind::IntLiteral:
             advance();
             try

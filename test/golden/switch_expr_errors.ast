@@ -1,0 +1,6 @@
+test/parser/switch_expr_errors.nl:1:55: error: 'default' must be the last case of a switch
+test/parser/switch_expr_errors.nl:1:55: error: expected an expression but found '}'
+test/parser/switch_expr_errors.nl:1:56: error: expected an expression but found ';'
+test/parser/switch_expr_errors.nl:2:22: error: expected 'case' or 'default' but found '1'
+test/parser/switch_expr_errors.nl:2:27: error: expected an expression but found '}'
+test/parser/switch_expr_errors.nl:2:28: error: expected an expression but found ';'
