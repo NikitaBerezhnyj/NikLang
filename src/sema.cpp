@@ -1172,6 +1172,9 @@ class Analyzer
         std::unordered_set<std::string> covered;
         bool hasElse = false;
         std::optional<Type> result;
+        std::optional<Type> wanted = expected;
+        if (wanted && (*wanted == Type::Error || *wanted == Type::Void))
+            wanted.reset();
         for (SwitchValueArm &arm : n.arms)
         {
             hasElse = hasElse || arm.isElse;
@@ -1180,6 +1183,12 @@ class Analyzer
             Type value = valueOf(*arm.value, expected ? &*expected : nullptr);
             if (value == Type::Error)
                 continue;
+            if (wanted)
+            {
+                if (!assignable(*wanted, value))
+                    error(*arm.value, "this arm gives " + quote(value) + " where " + quote(*wanted) + " is expected");
+                continue;
+            }
             if (!result || assignable(*result, value))
                 result = result ? result : value;
             else if (assignable(value, *result))
@@ -1192,8 +1201,14 @@ class Analyzer
                 error(*arm.value, "this arm gives " + quote(value) + " but the earlier ones give " + quote(*result));
         }
         narrowed_ = before;
+        std::unordered_set<std::string> assigned;
+        collectAssigned(e, assigned);
+        for (const std::string &name : assigned)
+            narrowed_.erase(name);
         if (!hasElse && !coversAllNames(*n.subject, subject, covered) && subject.kind != TypeKind::Enum)
             error(e, "a switch that gives a value needs a 'default' case");
+        if (wanted)
+            return *wanted;
         if (result && result->kind == TypeKind::Null)
             error(e, "'var' cannot tell the type of this switch from 'null'; write the type");
         return result && result->kind != TypeKind::Null ? *result : Type::Error;

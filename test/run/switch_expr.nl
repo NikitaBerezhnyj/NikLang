@@ -20,3 +20,11 @@ var area = switch ('x') { case 'x': 2 * 3, default: 0 } + 1;
 print(area, " ", find("a") ?? -1, " ", find("b") ?? -1, " ", find("z") ?? -1);
 string[] names = [switch (1) { case 1: "one", default: "?" }];
 print(names);
+
+class Shape { public int sides; }
+class Square extends Shape { }
+class Triangle extends Shape { }
+func make(int k) -> Shape {
+    return switch (k) { case 1: Square { sides: 4 }, default: Triangle { sides: 3 } };
+}
+print(make(1).sides, make(2).sides);

@@ -107,6 +107,7 @@ add_golden_test(run_constructors_overload test/run/constructors_overload.nl -r t
 add_golden_test(run_static_members test/run/static_members.nl -r test/run/static_members.expected)
 add_golden_test(run_switch_expr test/run/switch_expr.nl -r test/run/switch_expr.expected)
 add_golden_test(check_switch_expr test/sema/errors_switch_expr.nl -c test/golden/sema_switch_expr.check)
+add_golden_test(check_null_switch_expr test/sema/null_switch_expr.nl -c test/golden/sema_null_switch_expr.check)
 add_golden_test(ast_switch_expr test/parser/switch_expr.nl -p test/golden/switch_expr.ast)
 add_golden_test(ast_switch_expr_errors test/parser/switch_expr_errors.nl -p test/golden/switch_expr_errors.ast)
 add_golden_test(run_modules_static test/modules/static/main.nl -r test/modules/static/main.expected)
@@ -152,7 +153,7 @@ add_golden_test(run_text test/run/text.nl -r test/run/text.expected)
 add_golden_test(run_gc test/run/gc.nl -r test/run/gc.expected)
 
 # The same programs again with a collection before every allocation, which exposes any value the collector forgets.
-foreach(name gc arrays classes inheritance text error_objects try_catch nullable)
+foreach(name gc arrays classes inheritance text error_objects try_catch nullable switch_expr static_members abstract_final constructors_overload interfaces_extend)
   add_golden_test(stress_${name} test/run/${name}.nl -r test/run/${name}.expected)
   set_tests_properties(stress_${name} PROPERTIES ENVIRONMENT NL_GC_STRESS=1)
 endforeach()

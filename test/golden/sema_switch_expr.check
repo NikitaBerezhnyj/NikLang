@@ -5,4 +5,4 @@ test/sema/errors_switch_expr.nl:7:42: error: this arm gives 'string' but the ear
 test/sema/errors_switch_expr.nl:8:27: error: this pattern is 'string' but the value switched on is 'int'
 test/sema/errors_switch_expr.nl:9:17: error: cannot switch on a value of type 'float'
 test/sema/errors_switch_expr.nl:10:9: error: 'var' cannot tell the type of this switch from 'null'; write the type
-test/sema/errors_switch_expr.nl:11:9: error: cannot assign 'string' to 'i' of type 'int'
+test/sema/errors_switch_expr.nl:11:31: error: this arm gives 'string' where 'int' is expected

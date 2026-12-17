@@ -1,0 +1,1 @@
+test/sema/null_switch_expr.nl:5:15: error: cannot use 'len' on a value of 'string?', it may be null: use '?.', '??' or check it with '!= null' first
